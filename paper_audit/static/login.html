@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in · Paper Audit</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="wrap">
+  <form class="card center" id="login-form" style="max-width:380px;margin-top:12vh">
+    <h1 style="margin-bottom:4px">Paper Audit</h1>
+    <p class="note" style="margin-top:0">Evidence-linked notes for your literature review.</p>
+    <label for="username">Username</label>
+    <input type="text" id="username" autocomplete="username" required>
+    <label for="password">Password</label>
+    <input type="password" id="password" autocomplete="current-password" required>
+    <div id="login-error" class="error hidden"></div>
+    <p><button class="primary" type="submit" style="width:100%">Sign in</button></p>
+  </form>
+</div>
+<script>
+document.getElementById("login-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const errorBox = document.getElementById("login-error");
+  errorBox.classList.add("hidden");
+  const response = await fetch("/api/login", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({
+      username: document.getElementById("username").value.trim(),
+      password: document.getElementById("password").value,
+    }),
+  });
+  if (response.ok) { window.location.href = "/"; return; }
+  const data = await response.json().catch(() => ({}));
+  errorBox.textContent = data.detail || "Sign in failed";
+  errorBox.classList.remove("hidden");
+});
+</script>
+</body>
+</html>

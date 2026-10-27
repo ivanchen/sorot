@@ -1,0 +1,26 @@
+[project]
+name = "paper-audit"
+version = "0.1.0"
+description = "Evidence-linked, audited paper notes for literature reviews"
+requires-python = ">=3.13"
+dependencies = [
+    "alembic>=1.20.1",
+    "anthropic>=2.3.0",
+    "cryptography>=50.0.2",
+    "fastapi>=0.162.0",
+    "itsdangerous>=2.2.0",
+    "pydantic>=2.14.1",
+    "pymupdf>=2.0",
+    "pymysql>=1.2.3",
+    "python-dotenv>=1.2.4",
+    "python-multipart>=0.0.32",
+    "sqlalchemy>=2.1.6",
+    "uvicorn[standard]>=0.54.0",
+]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.28.1",
+    "pytest>=9.1.1",
+    "reportlab>=5.1.0",
+]

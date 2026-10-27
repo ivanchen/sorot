@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Paper Audit</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1><a href="#" id="home-link" style="color:inherit;text-decoration:none">Paper Audit</a> <span class="note">evidence-linked paper notes</span></h1>
+    <div class="header-right">
+      <span class="note" id="current-user"></span>
+      <button class="link" id="logout-button">Sign out</button>
+    </div>
+  </header>
+
+  <!-- LIBRARY -->
+  <section id="library-view" class="stack">
+    <div id="llm-banner" class="banner hidden">
+      Claude API credentials were not found, so PDF uploads will fail. Add <code>ANTHROPIC_API_KEY</code> to <code>.env</code> and restart the server. You can still try the sample paper.
+    </div>
+
+    <div class="card">
+      <h2>1. Your project</h2>
+      <p class="note" style="margin-top:0">Describe your research in 2-4 sentences. Claude uses it to draft the "So what" note for every paper: how the paper relates to your work and what gap remains.</p>
+      <textarea id="project-description" placeholder="e.g. We study how users judge whether an LLM answer has the right amount of detail for a task..."></textarea>
+      <div class="row" style="margin-top:8px">
+        <button id="save-project-button">Save</button>
+        <span class="note" id="project-saved"></span>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>2. Add papers</h2>
+      <div class="drop" id="drop-zone">
+        <p style="margin:0 0 10px">Drop one or more PDFs here, or</p>
+        <input type="file" id="file-input" accept=".pdf,application/pdf" multiple class="hidden">
+        <button class="primary" id="choose-file-button">Choose PDFs</button>
+        <button id="sample-button">Add sample paper</button>
+      </div>
+      <p class="note" style="margin-bottom:0">Each PDF takes about a minute: the text is extracted, Claude writes notes with exact quotes, then a program checks every quote against the paper.</p>
+      <ul class="queue" id="upload-queue"></ul>
+    </div>
+
+    <div class="card">
+      <div class="row" style="justify-content:space-between">
+        <h2 style="margin:0">3. Audit and export</h2>
+        <div class="counter"><b id="audited-paper-count">0</b> / 20 papers fully audited</div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Paper</th><th>Audit</th><th>Quotes not found</th><th></th></tr></thead>
+          <tbody id="paper-rows"></tbody>
+        </table>
+      </div>
+      <p class="note" id="empty-library">No papers yet.</p>
+      <div class="row" style="margin-top:12px">
+        <a class="button" href="/api/review.md">Download review (Markdown)</a>
+        <a class="button" href="/api/review.csv">Download review (CSV)</a>
+        <span class="note">Only notes you marked Correct are exported.</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- AUDIT -->
+  <section id="audit-view" class="hidden">
+    <div class="card tips" style="margin-bottom:16px">
+      <b>How to audit (about 5 minutes per paper):</b>
+      <ol>
+        <li>Click a note on the left. The paper on the right jumps to the quote and highlights it.</li>
+        <li>Check that the note matches the highlighted quote. Pay extra attention to <span class="num">numbers</span>.</li>
+        <li>Mark it <b>Correct</b>, <b>Wrong</b>, or <b>Unsure</b>. Purple items are AI inference or your own draft: judge them yourself, there is no quote to check.</li>
+      </ol>
+    </div>
+    <div class="grid">
+      <div>
+        <p class="pane-title">Notes (click a note to audit)</p>
+        <div class="card" style="margin-bottom:12px">
+          <div id="progress-text" class="note"></div>
+          <div class="progress"><div id="progress-bar"></div></div>
+          <div class="row">
+            <button class="primary" id="finish-button" disabled>Finish audit</button>
+            <button id="back-to-library-button">Back to library</button>
+          </div>
+        </div>
+        <div id="claim-list"></div>
+      </div>
+      <div class="viewer card">
+        <p class="pane-title">Paper (<span id="paper-title"></span>)</p>
+        <div id="evidence-status" class="note" style="margin-bottom:8px"></div>
+        <div id="paper-text"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SUMMARY -->
+  <section id="summary-view" class="center card hidden">
+    <h2>Audit summary</h2>
+    <div class="sum" id="verdict-summary"></div>
+    <p class="note">Only notes you marked Correct are exported. Wrong and Unsure ones stay out until you fix or verify them yourself.</p>
+    <pre id="paper-export"></pre>
+    <div class="row">
+      <button class="primary" id="copy-button">Copy as Markdown</button>
+      <button id="back-to-audit-button">Back to audit</button>
+      <button id="summary-library-button">Back to library</button>
+    </div>
+  </section>
+</div>
+<script src="/static/app.js"></script>
+</body>
+</html>
