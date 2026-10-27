@@ -80,10 +80,10 @@ async function uploadFiles(files) {
     queue.appendChild(item);
     return item;
   });
-  // One at a time: each upload makes one Claude request.
+  // One at a time: each upload makes one LLM request.
   for (let index = 0; index < pdfs.length; index++) {
     const file = pdfs[index], item = items[index];
-    item.textContent = `… ${file.name}: extracting text, asking Claude, checking quotes`;
+    item.textContent = `… ${file.name}: extracting text, asking DeepSeek, checking quotes`;
     const form = new FormData();
     form.append("file", file);
     try {
@@ -146,7 +146,7 @@ function renderPaper() {
     status.innerHTML = `<span class="badge ${loose ? "b-warn" : "b-ok"}">${loose ? "Quote found (punctuation differs)" : "Quote verified"}</span> found on p.${pagesOf(claim).join(", ")}. Highlighted below.`;
     $(`paragraph-${segments[0].paragraph}`).scrollIntoView({block: "center", behavior: "smooth"});
   } else if (claim.kind === "extract") {
-    status.innerHTML = `<span class="badge b-bad">Quote NOT found</span> The whole paper was searched. Claude's quote is not in the text, so treat this note as fabricated.`;
+    status.innerHTML = `<span class="badge b-bad">Quote NOT found</span> The whole paper was searched. the AI's quote is not in the text, so treat this note as fabricated.`;
   } else if (claim.kind === "inference") {
     status.innerHTML = `<span class="badge b-inf">AI inference</span> Nothing to highlight. Read the sections it mentions and judge for yourself.`;
   } else {
@@ -163,7 +163,7 @@ function claimHtml(claim) {
   if (claim.kind === "extract") {
     if (claim.verification_status === "not_found") {
       badge = '<span class="badge b-bad">Quote not found</span>';
-      extra = `<div class="alert bad">Claude cited “${escapeHtml(claim.quote)}”, but this text isn't in the paper. Suggested verdict: Wrong.</div>`;
+      extra = `<div class="alert bad">The AI cited “${escapeHtml(claim.quote)}”, but this text isn't in the paper. Suggested verdict: Wrong.</div>`;
     } else {
       const loose = claim.verification_status === "verified_loose";
       badge = `<span class="badge ${loose ? "b-warn" : "b-ok"}">Quote ${loose ? "found (loose)" : "verified"} · p.${pagesOf(claim).join(", ")}</span>`;

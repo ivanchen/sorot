@@ -188,7 +188,7 @@ def me(user: User = Depends(current_user)) -> dict:
 
 @app.get("/api/status")
 def status(user: User = Depends(current_user)) -> dict:
-    return {"llm_configured": extract.credentials_configured(), "model": settings.anthropic_model}
+    return {"llm_configured": extract.credentials_configured(), "model": settings.deepseek_model}
 
 
 @app.get("/api/project")

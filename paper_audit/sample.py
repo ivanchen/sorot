@@ -1,6 +1,6 @@
 """Built-in demo paper (text written for this tool, not a real publication).
 
-Lets the audit flow run without Claude credentials. Claim 5 cites a quote that
+Lets the audit flow run without an API key. Claim 5 cites a quote that
 does not exist in the text, to show what a fabricated note looks like.
 """
 

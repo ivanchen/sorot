@@ -1,9 +1,13 @@
 import csv
-import os
 import io
+from dataclasses import replace
+from types import SimpleNamespace
+
+import pytest
 
 from paper_audit import extract
 from paper_audit.extract import ExtractedClaim, Extraction
+from paper_audit.pdf import ParsedParagraph
 from tests.conftest import login
 from tests.test_pdf import make_pdf
 
@@ -67,26 +71,67 @@ def test_upload_rejects_non_pdf(client):
 
 def test_extraction_error_is_reported(client, monkeypatch):
     def failing(paragraphs, project_description):
-        raise extract.ExtractionError("Claude API credentials are missing or invalid.")
+        raise extract.ExtractionError("DeepSeek API key is missing.")
 
     monkeypatch.setattr(extract, "run_extraction", failing)
     login(client)
     response = upload(client)
     assert response.status_code == 502
-    assert "credentials" in response.json()["detail"]
+    assert "API key" in response.json()["detail"]
 
 
-def test_missing_credentials_become_extraction_error(monkeypatch, tmp_path):
-    for name in list(os.environ):
-        if name.startswith("ANTHROPIC_") and name != "ANTHROPIC_MODEL":
-            monkeypatch.delenv(name)
-    monkeypatch.setenv("HOME", str(tmp_path))
-    try:
+def test_missing_api_key_becomes_extraction_error(monkeypatch):
+    monkeypatch.setattr(extract, "settings", replace(extract.settings, deepseek_api_key=None))
+    with pytest.raises(extract.ExtractionError, match="missing"):
         extract.run_extraction([], "")
-    except extract.ExtractionError as error:
-        assert "missing" in str(error)
-    else:
-        raise AssertionError("expected ExtractionError")
+
+
+class FakeCompletions:
+    """Stands in for client.chat.completions; returns queued answers in order."""
+
+    def __init__(self, answers):
+        self.answers = list(answers)
+        self.requests = []
+
+    def create(self, **request):
+        self.requests.append(request)
+        content, finish_reason = self.answers.pop(0)
+        message = SimpleNamespace(content=content)
+        return SimpleNamespace(choices=[SimpleNamespace(message=message, finish_reason=finish_reason)])
+
+
+def use_fake_deepseek(monkeypatch, answers) -> FakeCompletions:
+    completions = FakeCompletions(answers)
+    fake_client = SimpleNamespace(chat=SimpleNamespace(completions=completions))
+    monkeypatch.setattr(extract, "settings", replace(extract.settings, deepseek_api_key="test-key"))
+    monkeypatch.setattr(extract.openai, "OpenAI", lambda **kwargs: fake_client)
+    return completions
+
+
+def test_deepseek_json_is_validated(monkeypatch):
+    completions = use_fake_deepseek(monkeypatch, [(FAKE_EXTRACTION.model_dump_json(), "stop")])
+    paragraphs = [ParsedParagraph(1, "Ranked lists hide how attributes combine.")]
+    assert extract.run_extraction(paragraphs, "My project") == FAKE_EXTRACTION
+    request = completions.requests[0]
+    assert request["response_format"] == {"type": "json_object"}
+    assert "[p.1] Ranked lists hide" in request["messages"][1]["content"]
+    assert "json" in request["messages"][0]["content"].lower()
+
+
+def test_deepseek_bad_json_is_retried_once(monkeypatch):
+    completions = use_fake_deepseek(
+        monkeypatch, [('{"claims": [{"column": "Nope"}]}', "stop"), (FAKE_EXTRACTION.model_dump_json(), "stop")]
+    )
+    assert extract.run_extraction([], "") == FAKE_EXTRACTION
+    retry_messages = completions.requests[1]["messages"]
+    assert retry_messages[-2]["role"] == "assistant"
+    assert "did not match" in retry_messages[-1]["content"]
+
+
+def test_deepseek_gives_up_after_two_bad_answers(monkeypatch):
+    use_fake_deepseek(monkeypatch, [("not json", "stop"), ("{}", "length")])
+    with pytest.raises(extract.ExtractionError, match="twice"):
+        extract.run_extraction([], "")
 
 
 def test_audit_and_export_only_correct_claims(client, monkeypatch):

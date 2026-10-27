@@ -19,12 +19,12 @@
   <!-- LIBRARY -->
   <section id="library-view" class="stack">
     <div id="llm-banner" class="banner hidden">
-      Claude API credentials were not found, so PDF uploads will fail. Add <code>ANTHROPIC_API_KEY</code> to <code>.env</code> and restart the server. You can still try the sample paper.
+      DeepSeek API key was not found, so PDF uploads will fail. Add <code>DEEPSEEK_API_KEY</code> to <code>.env</code> and restart the server. You can still try the sample paper.
     </div>
 
     <div class="card">
       <h2>1. Your project</h2>
-      <p class="note" style="margin-top:0">Describe your research in 2-4 sentences. Claude uses it to draft the "So what" note for every paper: how the paper relates to your work and what gap remains.</p>
+      <p class="note" style="margin-top:0">Describe your research in 2-4 sentences. The AI uses it to draft the "So what" note for every paper: how the paper relates to your work and what gap remains.</p>
       <textarea id="project-description" placeholder="e.g. We study how users judge whether an LLM answer has the right amount of detail for a task..."></textarea>
       <div class="row" style="margin-top:8px">
         <button id="save-project-button">Save</button>
@@ -40,7 +40,7 @@
         <button class="primary" id="choose-file-button">Choose PDFs</button>
         <button id="sample-button">Add sample paper</button>
       </div>
-      <p class="note" style="margin-bottom:0">Each PDF takes about a minute: the text is extracted, Claude writes notes with exact quotes, then a program checks every quote against the paper.</p>
+      <p class="note" style="margin-bottom:0">Each PDF takes about a minute: the text is extracted, the AI writes notes with exact quotes, then a program checks every quote against the paper.</p>
       <ul class="queue" id="upload-queue"></ul>
     </div>
 

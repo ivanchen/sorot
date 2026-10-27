@@ -7,7 +7,7 @@ explain how your own work differs and fills the gaps.
 How it works:
 
 1. **Upload a PDF.** The text is extracted page by page (PyMuPDF).
-2. **Claude writes notes** in five columns (Problem, Method, Finding, Limitations, So what).
+2. **DeepSeek writes notes** in five columns (Problem, Method, Finding, Limitations, So what).
    Every factual note must come with an *exact quote* from the paper.
 3. **A program, not the AI, checks every quote** against the paper text:
    - `verified`: found exactly (highlighted in the paper view)
@@ -37,8 +37,9 @@ cp .env.example .env        # then edit .env
 | `DATABASE_URL` | `mysql+pymysql://USER:PASSWORD@localhost:3306/paper_audit` |
 | `SESSION_SECRET` | Long random string used to sign login cookies |
 | `SEED_USERNAME` / `SEED_PASSWORD` | Login account created by the seed command |
-| `ANTHROPIC_API_KEY` | Claude API key (from console.anthropic.com) |
-| `ANTHROPIC_MODEL` | Defaults to `claude-opus-5-5` |
+| `DEEPSEEK_API_KEY` | DeepSeek API key (from platform.deepseek.com) |
+| `DEEPSEEK_MODEL` | Defaults to `deepseek-chat` |
+| `DEEPSEEK_BASE_URL` | Defaults to `https://api.deepseek.com` |
 
 ### Database
 
@@ -73,14 +74,14 @@ Open http://localhost:8000 and sign in. Without an API key you can still click
 uv run pytest
 ```
 
-Tests use in-memory SQLite and a fake Claude response, so they need neither MySQL nor an API key.
+Tests use in-memory SQLite and a fake DeepSeek response, so they need neither MySQL nor an API key.
 
 ## Notes
 
-- Each upload makes one Claude request with the full paper text. A typical 10-15 page paper
-  costs a few cents and takes about a minute.
-- Requests opt into server-side refusal fallbacks (`fallbacks: "default"`), so a rare
-  safety decline on the main model is retried on a fallback model instead of failing.
+- Each upload makes one DeepSeek request with the full paper text (JSON output mode, validated
+  with Pydantic; one automatic retry if the JSON is malformed). A typical paper costs well under
+  a cent and takes about a minute.
+- DeepSeek's API is OpenAI-compatible, so the code uses the `openai` SDK with DeepSeek's base URL.
 - Scanned PDFs without a text layer are rejected; run OCR first.
 
 ## Project layout
@@ -93,7 +94,7 @@ paper_audit/
   pdf.py         PDF to cleaned paragraphs with page numbers
   textclean.py   text normalization shared by ingestion and verification
   verify.py      quote location and number checks (no AI)
-  extract.py     Claude structured-output call
+  extract.py     DeepSeek JSON-mode call
   export.py      Markdown/CSV literature review export
   sample.py      built-in demo paper
   static/        login page and single-page frontend (plain JS)
