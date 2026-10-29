@@ -3,7 +3,33 @@
 from paper_audit.extract import ExtractedClaim
 from paper_audit.models import Claim, Paper
 from paper_audit.pdf import locate_quote_rects
+from paper_audit.screening import RELEVANCE_REASON_MAX, normalize_screening
 from paper_audit.verify import find_number_warnings, locate_quote
+
+
+def so_what_draft(paper: Paper) -> Claim | None:
+    for claim in paper.claims:
+        if claim.kind == "draft" and claim.column_name == "So what":
+            return claim
+    return None
+
+
+def sync_so_what_from_relevance_reason(paper: Paper) -> None:
+    """Keep the So what draft identical to screening relevance_reason."""
+    reason = (normalize_screening(paper.screening).get("relevance_reason") or "").strip()
+    claim = so_what_draft(paper)
+    if claim is None:
+        return
+    claim.text = reason
+
+
+def sync_relevance_reason_from_so_what(paper: Paper) -> None:
+    claim = so_what_draft(paper)
+    if claim is None:
+        return
+    screening = normalize_screening(paper.screening)
+    screening["relevance_reason"] = (claim.text or "")[:RELEVANCE_REASON_MAX]
+    paper.screening = screening
 
 
 def preserve_ai_original_if_needed(

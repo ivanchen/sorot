@@ -20,6 +20,11 @@ def merged_column_summaries(paper: Paper) -> dict[str, str]:
     return merged
 
 
+def summaries_from_correct_claims(paper: Paper) -> dict[str, str]:
+    """Replace saved column answers with joined notes marked Correct."""
+    return {column: auto_column_summary(paper.claims, column) for column in COLUMN_NAMES}
+
+
 def column_is_audited(claims: list[Claim], column: str) -> bool:
     column_claims = [claim for claim in claims if claim.column_name == column]
     return bool(column_claims) and all(claim.verdict for claim in column_claims)

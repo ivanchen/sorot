@@ -4,6 +4,7 @@ import csv
 import io
 
 from paper_audit.models import COLUMN_NAMES, Claim, Paper
+from paper_audit.screening import display_venue, is_discarded, normalize_screening
 
 
 def _source_label(claim: Claim, paper: Paper) -> str:
@@ -68,6 +69,25 @@ def _column_export_text(paper: Paper, column: str, claims: list[Claim], separato
     return _cell(claims, paper, separator)
 
 
+def exportable_papers(papers: list[Paper]) -> list[Paper]:
+    return [paper for paper in papers if not is_discarded(paper.screening)]
+
+
+def _screening_csv_cells(paper: Paper) -> list[str]:
+    s = normalize_screening(paper.screening)
+    cats = ", ".join(s["categories"])
+    rel = s["relevance"] if s["relevance"] is not None else ""
+    return [
+        display_venue(s),
+        s["venue_trusted"],
+        s["peer_reviewed"],
+        cats,
+        str(rel) if rel != "" else "",
+        s.get("relevance_reason") or "",
+        s["decision"],
+    ]
+
+
 def review_markdown(papers: list[Paper], project_description: str) -> str:
     lines = ["# Literature review matrix", ""]
     if project_description.strip():
@@ -75,7 +95,7 @@ def review_markdown(papers: list[Paper], project_description: str) -> str:
     header = ["Paper", *COLUMN_NAMES]
     lines.append("| " + " | ".join(header) + " |")
     lines.append("|" + "---|" * len(header))
-    for paper in papers:
+    for paper in exportable_papers(papers):
         grouped = correct_claims_by_column(paper)
         cells = [f"{paper.title or paper.filename} - {citation_label(paper)}"]
         cells += [
@@ -83,18 +103,32 @@ def review_markdown(papers: list[Paper], project_description: str) -> str:
         ]
         lines.append("| " + " | ".join(cell.replace("|", "\\|") for cell in cells) + " |")
     lines += ["", "## Notes per paper", ""]
-    lines += [paper_markdown(paper) for paper in papers]
+    lines += [paper_markdown(paper) for paper in exportable_papers(papers)]
     return "\n".join(lines)
+
+
+SCREENING_CSV_HEADERS = [
+    "venue",
+    "venue_trusted",
+    "peer_reviewed",
+    "categories",
+    "relevance",
+    "relevance_reason",
+    "decision",
+]
 
 
 def review_csv(papers: list[Paper]) -> str:
     buffer = io.StringIO()
     writer = csv.writer(buffer)
-    writer.writerow(["title", "authors", "year", "filename", *COLUMN_NAMES])
-    for paper in papers:
+    writer.writerow(
+        ["title", "authors", "year", "filename", *SCREENING_CSV_HEADERS, *COLUMN_NAMES]
+    )
+    for paper in exportable_papers(papers):
         grouped = correct_claims_by_column(paper)
         writer.writerow(
             [paper.title, paper.authors, paper.year, paper.filename]
+            + _screening_csv_cells(paper)
             + [_column_export_text(paper, column, grouped.get(column, []), "\n") for column in COLUMN_NAMES]
         )
     return buffer.getvalue()

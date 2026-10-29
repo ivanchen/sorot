@@ -1,0 +1,60 @@
+export function projectsApi() {
+  return "/api/projects";
+}
+
+export function projectApi(projectId) {
+  return `/api/projects/${projectId}`;
+}
+
+export function projectQuestionApi(projectId) {
+  return `/api/projects/${projectId}/question`;
+}
+
+export function projectLockQuestionApi(projectId) {
+  return `/api/projects/${projectId}/question/lock`;
+}
+
+export function projectPapersApi(projectId) {
+  return `/api/projects/${projectId}/papers`;
+}
+
+export function projectPaperApi(projectId, paperId) {
+  return `/api/projects/${projectId}/papers/${paperId}`;
+}
+
+export function projectPaperScreeningApi(projectId, paperId) {
+  return `/api/projects/${projectId}/papers/${paperId}/screening`;
+}
+
+export function projectPaperScreeningSuggestApi(projectId, paperId) {
+  return `/api/projects/${projectId}/papers/${paperId}/screening/suggest`;
+}
+
+export function projectPaperClaimsApi(projectId, paperId) {
+  return `/api/projects/${projectId}/papers/${paperId}/claims`;
+}
+
+export function projectPaperClaimApi(projectId, paperId, claimId) {
+  return `/api/projects/${projectId}/papers/${paperId}/claims/${claimId}`;
+}
+
+export function projectPaperColumnRefreshApi(projectId, paperId, columnName) {
+  const column = encodeURIComponent(columnName);
+  return `/api/projects/${projectId}/papers/${paperId}/columns/${column}/refresh-claims`;
+}
+
+export function projectReviewMd(projectId) {
+  return `/api/projects/${projectId}/review.md`;
+}
+
+export function projectReviewCsv(projectId) {
+  return `/api/projects/${projectId}/review.csv`;
+}
+
+export function projectReviewPreview(projectId) {
+  return `/api/projects/${projectId}/review-preview`;
+}
+
+export function projectReviewRewriteApi(projectId) {
+  return `/api/projects/${projectId}/review/rewrite-from-audit`;
+}
