@@ -10,6 +10,7 @@ from paper_audit.db import Base
 COLUMN_NAMES = ("Problem", "Method", "Finding", "Limitations", "So what")
 CLAIM_KINDS = ("extract", "inference", "draft")
 VERDICTS = ("correct", "wrong", "unsure")
+QUOTE_SUPPORT_STATUSES = ("supported", "partial", "unsupported", "unchecked")
 
 
 def utc_now() -> datetime:
@@ -75,6 +76,7 @@ class Claim(Base):
     original_ai_quote: Mapped[str | None] = mapped_column(Text, nullable=True)
     rationale: Mapped[str | None] = mapped_column(Text, nullable=True)
     verification_status: Mapped[str] = mapped_column(String(16), nullable=False, default="none")
+    quote_support: Mapped[str] = mapped_column(String(16), nullable=False, default="unchecked")
     highlight_segments: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     highlight_rects: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     number_warnings: Mapped[list] = mapped_column(JSON, nullable=False, default=list)

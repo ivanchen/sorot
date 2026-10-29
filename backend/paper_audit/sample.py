@@ -31,6 +31,12 @@ SAMPLE_EXTRACTION = Extraction(
         ExtractedClaim(column="Finding", kind="extract", text="Users were 40% faster than with spreadsheets.", quote="reduced task time by 40% compared to spreadsheets", rationale=None),
         ExtractedClaim(column="Limitations", kind="extract", text="Slope graphs get cluttered when rank differences are large.", quote="Slope lines become cluttered when rank differences are large", rationale=None),
         ExtractedClaim(column="Limitations", kind="inference", text="No control condition or baseline tool was tested, so the claim of being better than spreadsheets is only anecdotal.", quote=None, rationale="Not stated by the authors. Derived from the Evaluation section, which describes only one condition."),
-        ExtractedClaim(column="So what", kind="draft", text="This is a similar system and a point of comparison. It focuses on ranking attributes, whereas my project focuses on ______.", quote=None, rationale=None),
+        ExtractedClaim(
+            column="So what",
+            kind="draft",
+            text="This paper builds stacked-bar ranking exploration but does not evaluate against a spreadsheet baseline with timed tasks — my project does ______. Gap to fill: ______.",
+            quote=None,
+            rationale=None,
+        ),
     ],
 )
