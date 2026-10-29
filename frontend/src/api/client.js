@@ -1,3 +1,8 @@
+function redirectToLoginIfNeeded() {
+  if (window.location.pathname === "/login") return;
+  window.location.href = "/login";
+}
+
 export async function api(path, options = {}) {
   const headers =
     options.body instanceof FormData ? {} : {"Content-Type": "application/json", ...options.headers};
@@ -7,7 +12,7 @@ export async function api(path, options = {}) {
     headers,
   });
   if (response.status === 401) {
-    window.location.href = "/login";
+    redirectToLoginIfNeeded();
     throw new Error("Not logged in");
   }
   const data = await response.json().catch(() => ({}));
@@ -17,10 +22,10 @@ export async function api(path, options = {}) {
   return data;
 }
 
-export async function apiText(path) {
-  const response = await fetch(path, {credentials: "include"});
+export async function apiText(path, options = {}) {
+  const response = await fetch(path, {credentials: "include", ...options});
   if (response.status === 401) {
-    window.location.href = "/login";
+    redirectToLoginIfNeeded();
     throw new Error("Not logged in");
   }
   if (!response.ok) {

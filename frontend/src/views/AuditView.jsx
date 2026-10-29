@@ -10,7 +10,9 @@ import {
   paperColumns,
 } from "../utils/columns.js";
 
-export default function AuditView({paperId, onBackToLibrary, onFinish, onPaperMeta}) {
+import {projectPaperApi, projectPaperClaimApi, projectPaperColumnRefreshApi} from "../api/paths.js";
+
+export default function AuditView({projectId, paperId, onBackToLibrary, onFinish, onPaperMeta}) {
   const [paper, setPaper] = useState(null);
   const [activeClaimId, setActiveClaimId] = useState(null);
   const [draftTexts, setDraftTexts] = useState({});
@@ -25,6 +27,8 @@ export default function AuditView({paperId, onBackToLibrary, onFinish, onPaperMe
   const [reviewing, setReviewing] = useState(false);
   const [reviewResult, setReviewResult] = useState(null);
   const [reviewError, setReviewError] = useState("");
+  const [refreshingColumn, setRefreshingColumn] = useState(null);
+  const [columnRefreshError, setColumnRefreshError] = useState("");
 
   const syncAutoColumns = useCallback((claims, dirty, currentTexts, savedSummaries) => {
     const next = {...currentTexts};
@@ -36,19 +40,20 @@ export default function AuditView({paperId, onBackToLibrary, onFinish, onPaperMe
   }, []);
 
   const loadPaper = useCallback(async () => {
-    const data = await api(`/api/papers/${paperId}`);
+    const data = await api(projectPaperApi(projectId, paperId));
     setPaper(data);
     onPaperMeta?.(data);
     const drafts = {};
+    const reason = (data.screening?.relevance_reason || "").trim();
     data.claims.forEach((c) => {
-      if (c.kind === "draft") drafts[c.id] = c.text;
+      if (c.kind === "draft") drafts[c.id] = reason || c.text;
     });
     setDraftTexts(drafts);
     setColumnTexts(initialColumnTexts(data));
     setColumnDirty({});
     setCorrectionDrafts({});
     if (data.claims.length) setActiveClaimId(data.claims[0].id);
-  }, [paperId, onPaperMeta]);
+  }, [projectId, paperId, onPaperMeta]);
 
   useEffect(() => {
     loadPaper();
@@ -73,13 +78,33 @@ export default function AuditView({paperId, onBackToLibrary, onFinish, onPaperMe
   const allAudited = total > 0 && audited === total;
   const reviewReady = columnsReadyForReview(columns, columnTexts);
 
+  async function refreshColumn(column) {
+    setColumnRefreshError("");
+    setRefreshingColumn(column);
+    try {
+      const updated = await api(projectPaperColumnRefreshApi(projectId, paper.id, column), {
+        method: "POST",
+      });
+      setPaper(updated);
+      setCorrectionDrafts({});
+      setColumnTexts(initialColumnTexts(updated));
+      setColumnDirty({});
+      const firstNew = updated.claims.find((c) => c.column === column);
+      if (firstNew) setActiveClaimId(firstNew.id);
+    } catch (error) {
+      setColumnRefreshError(error.message || "Could not refresh this column.");
+    } finally {
+      setRefreshingColumn(null);
+    }
+  }
+
   async function setVerdict(claimId, verdict) {
     const claim = paper.claims.find((c) => c.id === claimId);
     const body = {verdict};
     if (claim?.kind === "draft" && draftTexts[claimId] !== undefined) {
       body.text = draftTexts[claimId];
     }
-    const updated = await api(`/api/papers/${paper.id}/claims/${claimId}`, {
+    const updated = await api(projectPaperClaimApi(projectId, paper.id, claimId), {
       method: "PUT",
       body: JSON.stringify(body),
     });
@@ -106,7 +131,7 @@ export default function AuditView({paperId, onBackToLibrary, onFinish, onPaperMe
   async function reverifyClaim(claimId, draft) {
     setReverifyingId(claimId);
     try {
-      const updated = await api(`/api/papers/${paper.id}/claims/${claimId}`, {
+      const updated = await api(projectPaperClaimApi(projectId, paper.id, claimId), {
         method: "PUT",
         body: JSON.stringify({
           text: draft.text,
@@ -143,7 +168,7 @@ export default function AuditView({paperId, onBackToLibrary, onFinish, onPaperMe
     setReviewing(true);
     setReviewError("");
     try {
-      const payload = await api(`/api/papers/${paper.id}/completeness-review`, {
+      const payload = await api(`${projectPaperApi(projectId, paper.id)}/completeness-review`, {
         method: "POST",
         body: JSON.stringify({summaries: columnTexts, add_suggestions: true}),
       });
@@ -167,7 +192,7 @@ export default function AuditView({paperId, onBackToLibrary, onFinish, onPaperMe
     setSavingColumns(true);
     setColumnSavedHint("");
     try {
-      const updated = await api(`/api/papers/${paper.id}/summaries`, {
+      const updated = await api(`${projectPaperApi(projectId, paper.id)}/summaries`, {
         method: "PUT",
         body: JSON.stringify({summaries: columnTexts}),
       });
@@ -182,27 +207,50 @@ export default function AuditView({paperId, onBackToLibrary, onFinish, onPaperMe
   const paperWithDrafts = {...paper, claims: claimsForRender};
 
   return (
-    <section>
-      <div className="audit-tabs row" style={{marginBottom: 16}}>
-        <button
-          type="button"
-          className={tab === "notes" ? "primary" : ""}
-          onClick={() => setTab("notes")}
-        >
-          Your notes
-        </button>
-        <button
-          type="button"
-          className={tab === "audit" ? "primary" : ""}
-          onClick={() => setTab("audit")}
-        >
-          Audit
-        </button>
+    <section className="audit-view">
+      <div className="audit-toolbar card">
+        <div className="audit-tabs row">
+          <button
+            type="button"
+            className={tab === "notes" ? "primary" : ""}
+            onClick={() => setTab("notes")}
+          >
+            Your notes
+          </button>
+          <button
+            type="button"
+            className={tab === "audit" ? "primary" : ""}
+            onClick={() => setTab("audit")}
+          >
+            Audit
+          </button>
+        </div>
+        <div className="audit-toolbar-meta">
+          <span className="note">
+            {audited} / {total} audited
+          </span>
+          <div className="progress audit-progress">
+            <div style={{width: `${progressPct}%`}} />
+          </div>
+        </div>
+        <div className="row audit-toolbar-actions">
+          <button type="button" onClick={onBackToLibrary}>
+            Back
+          </button>
+          <button
+            type="button"
+            className="primary"
+            disabled={audited < total}
+            onClick={() => onFinish(paperWithDrafts)}
+          >
+            Finish audit
+          </button>
+        </div>
       </div>
 
-      {tab === "audit" && (
-        <div className="card tips" style={{marginBottom: 16}}>
-          <b>How to audit (about 5 minutes per paper):</b>
+      <details className="audit-tips">
+        <summary>{tab === "audit" ? "How to audit" : "About column notes"}</summary>
+        {tab === "audit" ? (
           <ol>
             <li>Click a note on the left. The paper on the right jumps to the quote and highlights it.</li>
             <li>
@@ -214,46 +262,36 @@ export default function AuditView({paperId, onBackToLibrary, onFinish, onPaperMe
               then <b>Check quote in paper</b> before marking Correct.
             </li>
           </ol>
-        </div>
-      )}
+        ) : (
+          <p className="note" style={{margin: "8px 0 0"}}>
+            Each column is one paragraph for export. Text updates from <b>Correct</b> notes; edit and save when
+            ready. The PDF stays open on the right for reference.
+          </p>
+        )}
+      </details>
 
-      {tab === "notes" && (
-        <div className="card tips" style={{marginBottom: 16}}>
-          <b>Your notes:</b> Each column is one paragraph for export. It updates from <b>Correct</b> notes as
-          you audit; edit and save when ready.
-        </div>
-      )}
-
-      <div className="grid">
-        <div>
+      <div className="grid audit-grid">
+        <div className="audit-pane">
           {tab === "audit" ? (
             <>
               <p className="pane-title">Notes (click a note to audit)</p>
-              <div className="card" style={{marginBottom: 12}}>
-                <div className="note">
-                  {audited} of {total} notes audited
-                </div>
-                <div className="progress">
-                  <div style={{width: `${progressPct}%`}} />
-                </div>
-                <div className="row">
-                  <button
-                    type="button"
-                    className="primary"
-                    disabled={audited < total}
-                    onClick={() => onFinish(paperWithDrafts)}
-                  >
-                    Finish audit
-                  </button>
-                  <button type="button" onClick={onBackToLibrary}>
-                    Back to library
-                  </button>
-                </div>
-              </div>
+              {columnRefreshError ? <div className="alert bad">{columnRefreshError}</div> : null}
               <div>
                 {columns.map((column) => (
                   <div key={column} className="col">
-                    <h3>{column}</h3>
+                    <div className="col-head">
+                      <h3>{column}</h3>
+                      {llmConfigured ? (
+                        <button
+                          type="button"
+                          className="small"
+                          disabled={Boolean(refreshingColumn)}
+                          onClick={() => refreshColumn(column)}
+                        >
+                          {refreshingColumn === column ? "Asking AI…" : "Suggest again with AI"}
+                        </button>
+                      ) : null}
+                    </div>
                     {claimsForRender
                       .filter((c) => c.column === column)
                       .map((claim) => (
@@ -278,22 +316,8 @@ export default function AuditView({paperId, onBackToLibrary, onFinish, onPaperMe
           ) : (
             <>
               <p className="pane-title">Column answers</p>
-              <div className="card" style={{marginBottom: 12}}>
-                <div className="row">
-                  <button type="button" onClick={onBackToLibrary}>
-                    Back to library
-                  </button>
-                  <button
-                    type="button"
-                    className="primary"
-                    disabled={audited < total}
-                    onClick={() => onFinish(paperWithDrafts)}
-                  >
-                    Finish audit
-                  </button>
-                </div>
-              </div>
               <ColumnNotesPanel
+                paperTitle={paper.title || paper.filename}
                 columns={columns}
                 claims={claimsForRender}
                 columnTexts={columnTexts}
@@ -313,6 +337,7 @@ export default function AuditView({paperId, onBackToLibrary, onFinish, onPaperMe
           )}
         </div>
         <PaperViewer
+          projectId={projectId}
           paper={paperWithDrafts}
           activeClaim={tab === "audit" && activeClaim ? claimsForRender.find((c) => c.id === activeClaim.id) : null}
           title={paper.title || paper.filename}

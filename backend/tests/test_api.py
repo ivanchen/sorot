@@ -5,7 +5,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from paper_audit import extract, gap_review
+from paper_audit import column_extract, extract, gap_review, screening_extract
+from paper_audit.column_extract import ColumnRefreshOutput
+from paper_audit.screening_extract import ScreeningSuggestion
 from paper_audit.gap_review import ColumnAssessment, CompletenessReview
 from paper_audit.extract import ExtractedClaim, Extraction
 from paper_audit import pdf_storage
@@ -34,24 +36,56 @@ FAKE_EXTRACTION = Extraction(
 )
 
 
-def fake_run_extraction(paragraphs, project_description):
+def fake_run_extraction(paragraphs, project_description, **kwargs):
     fake_run_extraction.received_project = project_description
     return FAKE_EXTRACTION
 
 
-def upload(client):
-    return client.post("/api/papers", files={"file": ("fake.pdf", UPLOADED_PDF, "application/pdf")})
+def create_project(client, title="Test project"):
+    return client.post("/api/projects", json={"title": title}).json()
+
+
+def set_question(client, project_id, **fields):
+    return client.put(f"/api/projects/{project_id}/question", json=fields)
+
+
+def full_question(**overrides):
+    base = {
+        "why": "Background motivation text.",
+        "rq": "How do rankings mislead?",
+        "plan": "Evaluation experiment with two chart types.",
+        "hyp": "Users prefer ranks",
+        "validation": "Pilot then main study with 10-15 learners.",
+        "falsify": "No preference",
+    }
+    base.update(overrides)
+    return base
+
+
+def upload(client, project_id=None):
+    if project_id is None:
+        project_id = create_project(client)["id"]
+    return client.post(
+        f"/api/projects/{project_id}/papers",
+        files={"file": ("fake.pdf", UPLOADED_PDF, "application/pdf")},
+    )
+
+
+def paper_paths(project_id, paper_id):
+    base = f"/api/projects/{project_id}/papers/{paper_id}"
+    return base, f"{base}/claims"
 
 
 def test_upload_verifies_quotes(client, monkeypatch):
     monkeypatch.setattr(extract, "run_extraction", fake_run_extraction)
     login(client)
-    client.put("/api/project", json={"description": "I study rankings."})
+    project = create_project(client)
+    set_question(client, project["id"], rq="I study rankings.")
 
-    response = upload(client)
+    response = upload(client, project["id"])
     assert response.status_code == 200
     paper = response.json()
-    assert fake_run_extraction.received_project == "I study rankings."
+    assert "I study rankings." in fake_run_extraction.received_project
     assert paper["title"] == "Fake Paper"
     assert [p["page_number"] for p in paper["paragraphs"]] == [1, 2]
 
@@ -60,7 +94,7 @@ def test_upload_verifies_quotes(client, monkeypatch):
     assert problem["verification_status"] == "verified"
     assert problem["highlight_segments"][0]["paragraph"] == 0
     assert len(problem["highlight_rects"]) >= 1
-    file_response = client.get(f"/api/papers/{paper['id']}/file")
+    file_response = client.get(f"/api/projects/{project['id']}/papers/{paper['id']}/file")
     assert file_response.status_code == 200
     assert file_response.content == UPLOADED_PDF
     assert method["verification_status"] == "verified"
@@ -77,17 +111,21 @@ def test_upload_verifies_quotes(client, monkeypatch):
 
 def test_upload_rejects_non_pdf(client):
     login(client)
-    response = client.post("/api/papers", files={"file": ("x.pdf", b"hello", "application/pdf")})
+    project = create_project(client)
+    response = client.post(
+        f"/api/projects/{project['id']}/papers",
+        files={"file": ("x.pdf", b"hello", "application/pdf")},
+    )
     assert response.status_code == 422
 
 
 def test_extraction_error_is_reported(client, monkeypatch):
-    def failing(paragraphs, project_description):
+    def failing(paragraphs, project_description, **kwargs):
         raise extract.ExtractionError("DeepSeek API key is missing.")
 
     monkeypatch.setattr(extract, "run_extraction", failing)
     login(client)
-    response = upload(client)
+    response = upload(client, create_project(client)["id"])
     assert response.status_code == 502
     assert "API key" in response.json()["detail"]
 
@@ -149,10 +187,11 @@ def test_deepseek_gives_up_after_two_bad_answers(monkeypatch):
 def test_audit_and_export_only_correct_claims(client, monkeypatch):
     monkeypatch.setattr(extract, "run_extraction", fake_run_extraction)
     login(client)
-    paper = upload(client).json()
+    project = create_project(client)
+    paper = upload(client, project["id"]).json()
     problem, method, finding, draft = paper["claims"]
 
-    base = f"/api/papers/{paper['id']}/claims"
+    _, base = paper_paths(project["id"], paper["id"])
     assert client.put(f"{base}/{problem['id']}", json={"verdict": "correct"}).status_code == 200
     assert client.put(f"{base}/{method['id']}", json={"verdict": "unsure"}).status_code == 200
     assert client.put(f"{base}/{finding['id']}", json={"verdict": "wrong"}).status_code == 200
@@ -161,21 +200,21 @@ def test_audit_and_export_only_correct_claims(client, monkeypatch):
     assert client.put(f"{base}/{problem['id']}", json={"verdict": "maybe"}).status_code == 422
     assert client.put(f"{base}/{draft['id']}", json={"quote": "not allowed on draft"}).status_code == 422
 
-    summary = client.get("/api/papers").json()[0]
+    summary = client.get(f"/api/projects/{project['id']}/papers").json()[0]
     assert summary["audited_count"] == 4
     assert summary["correct_count"] == 2
 
-    paper_md = client.get(f"/api/papers/{paper['id']}/export.md").text
+    paper_md = client.get(f"/api/projects/{project['id']}/papers/{paper['id']}/export.md").text
     assert "Ranked lists hide attribute combinations. (p.1)" in paper_md
     assert "Unlike them, I study X. (own analysis)" in paper_md
     assert "12 participants" not in paper_md
     assert "40%" not in paper_md
 
-    review_md = client.get("/api/review.md").text
+    review_md = client.get(f"/api/projects/{project['id']}/review-preview").text
     assert "| Paper | Problem | Method | Finding | Limitations | So what |" in review_md
     assert "Fake Paper - Ada Lovelace (2025)" in review_md
 
-    rows = list(csv.DictReader(io.StringIO(client.get("/api/review.csv").text)))
+    rows = list(csv.DictReader(io.StringIO(client.get(f"/api/projects/{project['id']}/review.csv").text)))
     assert rows[0]["title"] == "Fake Paper"
     assert rows[0]["Problem"] == "Ranked lists hide attribute combinations. (p.1)"
     assert rows[0]["Method"] == ""
@@ -184,13 +223,15 @@ def test_audit_and_export_only_correct_claims(client, monkeypatch):
 def test_wrong_claim_correction_reverifies_quote(client, monkeypatch):
     monkeypatch.setattr(extract, "run_extraction", fake_run_extraction)
     login(client)
-    paper = upload(client).json()
+    project = create_project(client)
+    paper = upload(client, project["id"]).json()
     problem = paper["claims"][0]
-    assert client.put(f"/api/papers/{paper['id']}/claims/{problem['id']}", json={"verdict": "wrong"}).status_code == 200
+    _, claims_base = paper_paths(project["id"], paper["id"])
+    assert client.put(f"{claims_base}/{problem['id']}", json={"verdict": "wrong"}).status_code == 200
 
     good_quote = "Ranked lists hide how attributes combine"
     updated = client.put(
-        f"/api/papers/{paper['id']}/claims/{problem['id']}",
+        f"{claims_base}/{problem['id']}",
         json={
             "text": "Lists hide how attributes combine.",
             "quote": good_quote,
@@ -205,7 +246,7 @@ def test_wrong_claim_correction_reverifies_quote(client, monkeypatch):
     assert updated["text"] == "Lists hide how attributes combine."
 
     bad = client.put(
-        f"/api/papers/{paper['id']}/claims/{problem['id']}",
+        f"{claims_base}/{problem['id']}",
         json={"quote": "this quote is not in the paper at all", "reverify": True},
     ).json()
     assert bad["verification_status"] == "not_found"
@@ -217,10 +258,12 @@ def test_wrong_claim_correction_reverifies_quote(client, monkeypatch):
 def test_correction_number_warnings(client, monkeypatch):
     monkeypatch.setattr(extract, "run_extraction", fake_run_extraction)
     login(client)
-    paper = upload(client).json()
+    project = create_project(client)
+    paper = upload(client, project["id"]).json()
     problem = paper["claims"][0]
+    _, claims_base = paper_paths(project["id"], paper["id"])
     updated = client.put(
-        f"/api/papers/{paper['id']}/claims/{problem['id']}",
+        f"{claims_base}/{problem['id']}",
         json={
             "text": "There were 99 participants in the study.",
             "quote": "Ranked lists hide how attributes combine",
@@ -234,7 +277,7 @@ def test_correction_number_warnings(client, monkeypatch):
 def test_completeness_review_adds_gap_claims(client, monkeypatch):
     monkeypatch.setattr(extract, "run_extraction", fake_run_extraction)
 
-    def fake_review(paragraphs, project_description, paper, column_summaries):
+    def fake_review(paragraphs, project_description, paper, column_summaries, **kwargs):
         return CompletenessReview(
             overall_comment="Finding could be richer.",
             columns=[
@@ -257,13 +300,15 @@ def test_completeness_review_adds_gap_claims(client, monkeypatch):
 
     monkeypatch.setattr(gap_review, "run_completeness_review", fake_review)
     login(client)
-    paper = upload(client).json()
+    project = create_project(client)
+    paper = upload(client, project["id"]).json()
+    _, claims_base = paper_paths(project["id"], paper["id"])
     for claim in paper["claims"]:
-        client.put(f"/api/papers/{paper['id']}/claims/{claim['id']}", json={"verdict": "correct"})
+        client.put(f"{claims_base}/{claim['id']}", json={"verdict": "correct"})
 
     summaries = {column: f"Summary for {column}." for column in ["Problem", "Method", "Finding", "Limitations", "So what"]}
     response = client.post(
-        f"/api/papers/{paper['id']}/completeness-review",
+        f"/api/projects/{project['id']}/papers/{paper['id']}/completeness-review",
         json={"summaries": summaries, "add_suggestions": True},
     )
     assert response.status_code == 200
@@ -279,10 +324,11 @@ def test_completeness_review_adds_gap_claims(client, monkeypatch):
 def test_completeness_review_requires_full_audit(client, monkeypatch):
     monkeypatch.setattr(extract, "run_extraction", fake_run_extraction)
     login(client)
-    paper = upload(client).json()
+    project = create_project(client)
+    paper = upload(client, project["id"]).json()
     summaries = {column: "Filled." for column in ["Problem", "Method", "Finding", "Limitations", "So what"]}
     response = client.post(
-        f"/api/papers/{paper['id']}/completeness-review",
+        f"/api/projects/{project['id']}/papers/{paper['id']}/completeness-review",
         json={"summaries": summaries},
     )
     assert response.status_code == 422
@@ -291,20 +337,33 @@ def test_completeness_review_requires_full_audit(client, monkeypatch):
 def test_column_summaries_override_export(client, monkeypatch):
     monkeypatch.setattr(extract, "run_extraction", fake_run_extraction)
     login(client)
-    paper = upload(client).json()
+    project = create_project(client)
+    paper = upload(client, project["id"]).json()
     problem = paper["claims"][0]
-    client.put(f"/api/papers/{paper['id']}/claims/{problem['id']}", json={"verdict": "correct"})
+    _, claims_base = paper_paths(project["id"], paper["id"])
+    client.put(f"{claims_base}/{problem['id']}", json={"verdict": "correct"})
 
     custom = "Custom problem paragraph for the matrix."
-    client.put(f"/api/papers/{paper['id']}/summaries", json={"summaries": {"Problem": custom}})
+    client.put(
+        f"/api/projects/{project['id']}/papers/{paper['id']}/summaries",
+        json={"summaries": {"Problem": custom}},
+    )
 
-    rows = list(csv.DictReader(io.StringIO(client.get("/api/review.csv").text)))
+    rows = list(csv.DictReader(io.StringIO(client.get(f"/api/projects/{project['id']}/review.csv").text)))
     assert rows[0]["Problem"] == custom
+
+    rewritten = client.post(f"/api/projects/{project['id']}/review/rewrite-from-audit")
+    assert rewritten.status_code == 200
+    assert custom not in rewritten.text
+    assert "Ranked lists hide attribute combinations" in rewritten.text
+    rows = list(csv.DictReader(io.StringIO(client.get(f"/api/projects/{project['id']}/review.csv").text)))
+    assert "Ranked lists hide attribute combinations" in rows[0]["Problem"]
 
 
 def test_sample_paper_flags_fabricated_quote(client):
     login(client)
-    paper = client.post("/api/papers/sample").json()
+    project = create_project(client)
+    paper = client.post(f"/api/projects/{project['id']}/papers/sample").json()
     assert paper["has_pdf"] is False
     statuses = {claim["text"]: claim["verification_status"] for claim in paper["claims"]}
     support = {claim["text"]: claim["quote_support"] for claim in paper["claims"]}
@@ -333,9 +392,230 @@ def test_upload_records_quote_support_from_model(client, monkeypatch):
 def test_delete_paper(client, monkeypatch):
     monkeypatch.setattr(extract, "run_extraction", fake_run_extraction)
     login(client)
-    paper = upload(client).json()
+    project = create_project(client)
+    paper = upload(client, project["id"]).json()
     paper_id = paper["id"]
     assert pdf_storage.has_pdf(paper_id)
-    assert client.delete(f"/api/papers/{paper_id}").status_code == 200
+    assert client.delete(f"/api/projects/{project['id']}/papers/{paper_id}").status_code == 200
     assert not pdf_storage.has_pdf(paper_id)
-    assert client.get("/api/papers").json() == []
+    assert client.get(f"/api/projects/{project['id']}/papers").json() == []
+
+
+def test_question_lock_and_amend(client):
+    login(client)
+    project = create_project(client)
+    pid = project["id"]
+    set_question(client, pid, **full_question())
+    assert client.post(f"/api/projects/{pid}/question/lock").status_code == 200
+    locked = client.get(f"/api/projects/{pid}").json()
+    assert locked["question"]["locked_at"]
+    blocked = client.put(f"/api/projects/{pid}/question", json={"rq": "Changed"})
+    assert blocked.status_code == 422
+    amended = client.put(
+        f"/api/projects/{pid}/question",
+        json={"rq": "How do rankings mislead users?", "amend": True, "reason": "Clearer wording"},
+    )
+    assert amended.status_code == 200
+    assert len(amended.json()["question"]["amendments"]) == 1
+
+
+def test_question_lock_requires_all_six_fields(client):
+    login(client)
+    pid = create_project(client)["id"]
+    set_question(client, pid, **full_question(validation=""))
+    response = client.post(f"/api/projects/{pid}/question/lock")
+    assert response.status_code == 422
+    assert "Validation" in response.json()["detail"]
+
+
+def test_ai_prompts_get_and_put(client):
+    login(client)
+    catalog = client.get("/api/ai-prompts").json()
+    assert len(catalog["prompts"]) == 4
+    assert catalog["prompts"][0]["id"] == "extraction"
+
+    updated = client.put(
+        "/api/ai-prompts",
+        json={"overrides": {"extraction": "Custom extraction system prompt for tests."}},
+    )
+    assert updated.status_code == 200
+    assert updated.json()["prompts"][0]["customized"] is True
+    assert "Custom extraction" in updated.json()["prompts"][0]["value"]
+
+    cleared = client.put("/api/ai-prompts", json={"overrides": {"extraction": None}})
+    assert cleared.status_code == 200
+    assert cleared.json()["prompts"][0]["customized"] is False
+
+
+def test_column_refresh_claims(client, monkeypatch):
+    monkeypatch.setattr(extract, "run_extraction", fake_run_extraction)
+    login(client)
+    project = create_project(client)
+    paper = upload(client, project["id"]).json()
+    pid, paper_id = project["id"], paper["id"]
+    problem_before = [c for c in paper["claims"] if c["column"] == "Problem"]
+    assert len(problem_before) == 1
+    kept = problem_before[0]
+    claims_base = f"/api/projects/{pid}/papers/{paper_id}/claims"
+    method = next(c for c in paper["claims"] if c["column"] == "Method")
+    assert client.put(f"{claims_base}/{method['id']}", json={"verdict": "correct"}).status_code == 200
+
+    def fake_refresh(paragraphs, project_description, column, paper_claims, **kwargs):
+        assert column == "Problem"
+        pending = [c for c in paper_claims if c.column_name == column and c.verdict is None]
+        assert len(pending) == 1
+        return ColumnRefreshOutput(
+            reviews=[column_extract.ClaimReviewAction(id=pending[0].id, action="keep")],
+            claims=[
+                ExtractedClaim(
+                    column="Problem",
+                    kind="extract",
+                    text="A sharper problem statement.",
+                    quote="Ranked lists hide how attributes combine",
+                    rationale=None,
+                )
+            ],
+        )
+
+    monkeypatch.setattr("paper_audit.main.column_extract.run_column_refresh", fake_refresh)
+
+    refreshed = client.post(
+        f"/api/projects/{pid}/papers/{paper_id}/columns/Problem/refresh-claims",
+    )
+    assert refreshed.status_code == 200
+    body = refreshed.json()
+    problem_claims = [c for c in body["claims"] if c["column"] == "Problem"]
+    assert any(c["text"] == kept["text"] for c in problem_claims)
+    assert any(c["text"] == "A sharper problem statement." for c in problem_claims)
+    assert any(c["origin"] == "column_refresh" for c in problem_claims)
+    method_after = next(c for c in body["claims"] if c["column"] == "Method")
+    assert method_after["verdict"] == "correct"
+
+    paper2 = upload(client, project["id"]).json()
+    paper2_id = paper2["id"]
+    original = next(c for c in paper2["claims"] if c["column"] == "Problem")
+
+    def fake_refresh_drop(paragraphs, project_description, column, paper_claims, **kwargs):
+        pending = [c for c in paper_claims if c.column_name == column and c.verdict is None]
+        assert len(pending) == 1
+        assert pending[0].id == original["id"]
+        return ColumnRefreshOutput(
+            reviews=[column_extract.ClaimReviewAction(id=original["id"], action="drop")],
+            claims=[
+                ExtractedClaim(
+                    column="Problem",
+                    kind="extract",
+                    text="Replacement problem note.",
+                    quote="Ranked lists hide how attributes combine",
+                    rationale=None,
+                )
+            ],
+        )
+
+    monkeypatch.setattr("paper_audit.main.column_extract.run_column_refresh", fake_refresh_drop)
+    dropped = client.post(
+        f"/api/projects/{pid}/papers/{paper2_id}/columns/Problem/refresh-claims",
+    )
+    assert dropped.status_code == 200
+    problem_after = [c for c in dropped.json()["claims"] if c["column"] == "Problem"]
+    assert len(problem_after) == 1, problem_after
+    assert problem_after[0]["text"] == "Replacement problem note."
+    assert problem_after[0]["origin"] == "column_refresh"
+    assert any(c["text"] == "Replacement problem note." for c in problem_after)
+
+
+def test_screening_ai_suggest(client, monkeypatch):
+    monkeypatch.setattr(extract, "run_extraction", fake_run_extraction)
+    login(client)
+    project = create_project(client)
+    paper = upload(client, project["id"]).json()
+    pid, paper_id = project["id"], paper["id"]
+
+    def fake_screening(paragraphs, project_description, **kwargs):
+        fake_screening.called = True
+        return ScreeningSuggestion(
+            venue="ieee_vis",
+            venue_trusted="yes",
+            peer_reviewed="yes",
+            categories=["domain", "technique"],
+            relevance=3,
+            rationale="VIS paper on rankings.",
+        )
+
+    fake_screening.called = False
+    monkeypatch.setattr(screening_extract, "run_screening_suggestion", fake_screening)
+
+    updated = client.post(f"/api/projects/{pid}/papers/{paper_id}/screening/suggest").json()
+    assert fake_screening.called
+    assert updated["screening"]["venue"] == "ieee_vis"
+    assert updated["screening"]["relevance"] == 3
+    assert updated["screening"]["ai_filled"] is True
+    assert updated["screening"]["relevance_reason"] == "VIS paper on rankings."
+    assert "VIS" in updated["screening"]["ai_note"]
+    so_what = next(
+        c for c in client.get(f"/api/projects/{pid}/papers/{paper_id}").json()["claims"] if c["column"] == "So what"
+    )
+    assert so_what["text"] == "VIS paper on rankings."
+
+
+def test_paper_screening_patch_and_discard_export(client, monkeypatch):
+    monkeypatch.setattr(extract, "run_extraction", fake_run_extraction)
+    login(client)
+    project = create_project(client)
+    paper = upload(client, project["id"]).json()
+    pid, paper_id = project["id"], paper["id"]
+    base = f"/api/projects/{pid}/papers/{paper_id}/screening"
+
+    updated = client.patch(
+        base,
+        json={
+            "venue": "ieee_vis",
+            "apply_venue_defaults": True,
+            "categories": ["domain", "task"],
+            "relevance": 3,
+            "decision": "core",
+        },
+    )
+    assert updated.status_code == 200
+    s = updated.json()["screening"]
+    assert s["venue"] == "ieee_vis"
+    assert s["venue_trusted"] == "yes"
+    assert s["peer_reviewed"] == "yes"
+    assert s["categories"] == ["domain", "task"]
+    assert s["relevance"] == 3
+    assert s["decision"] == "core"
+
+    reasoned = client.patch(
+        base,
+        json={"relevance_reason": "It compares ranking encodings."},
+    ).json()["screening"]
+    assert reasoned["relevance_reason"] == "It compares ranking encodings."
+    assert reasoned["relevance"] == 3
+    detail = client.get(f"/api/projects/{pid}/papers/{paper_id}").json()
+    so_what = next(c for c in detail["claims"] if c["column"] == "So what")
+    assert so_what["text"] == "It compares ranking encodings."
+
+    chi = client.patch(
+        base,
+        json={"venue": "acm_chi", "apply_venue_defaults": True},
+    ).json()["screening"]
+    assert chi["venue_trusted"] == "ask_staff"
+    assert chi["relevance_reason"] == "It compares ranking encodings."
+
+    client.patch(base, json={"decision": "discard"})
+    rows = list(csv.DictReader(io.StringIO(client.get(f"/api/projects/{pid}/review.csv").text)))
+    assert rows == []
+
+    preview = client.get(f"/api/projects/{pid}/review-preview").text
+    assert "Fake Paper" not in preview
+
+
+def test_projects_are_isolated_per_user(client, monkeypatch):
+    monkeypatch.setattr(extract, "run_extraction", fake_run_extraction)
+    login(client, "alice")
+    alice_project = create_project(client, "Alice A")
+    upload(client, alice_project["id"])
+    login(client, "bob")
+    bob_project = create_project(client, "Bob B")
+    assert client.get("/api/projects").json()[0]["title"] == "Bob B"
+    assert client.get(f"/api/projects/{alice_project['id']}").status_code == 404

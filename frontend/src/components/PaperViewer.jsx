@@ -154,7 +154,7 @@ function PdfPage({
   );
 }
 
-function PdfPaperView({paperId, activeClaim, quoteScrollRef}) {
+function PdfPaperView({projectId, paperId, activeClaim, quoteScrollRef}) {
   const containerRef = useRef(null);
   const searchScrollRef = useRef(null);
   const [pdfDoc, setPdfDoc] = useState(null);
@@ -192,7 +192,9 @@ function PdfPaperView({paperId, activeClaim, quoteScrollRef}) {
       setSearchHits([]);
       setActiveSearchIndex(-1);
       try {
-        const response = await fetch(`/api/papers/${paperId}/file`, {credentials: "include"});
+        const response = await fetch(`/api/projects/${projectId}/papers/${paperId}/file`, {
+          credentials: "include",
+        });
         if (!response.ok) throw new Error("Could not load PDF");
         const buffer = await response.arrayBuffer();
         const pdf = await pdfjsLib.getDocument({data: buffer}).promise;
@@ -208,7 +210,7 @@ function PdfPaperView({paperId, activeClaim, quoteScrollRef}) {
     return () => {
       cancelled = true;
     };
-  }, [paperId]);
+  }, [projectId, paperId]);
 
   const runSearch = useCallback(
     async (queryOverride) => {
@@ -316,7 +318,7 @@ function PdfPaperView({paperId, activeClaim, quoteScrollRef}) {
   );
 }
 
-export default function PaperViewer({paper, activeClaim, title, onPaperUpdate}) {
+export default function PaperViewer({projectId, paper, activeClaim, title, onPaperUpdate}) {
   const focusRef = useRef(null);
   const pdfScrollRef = useRef(null);
   const fileInputRef = useRef(null);
@@ -342,7 +344,10 @@ export default function PaperViewer({paper, activeClaim, title, onPaperUpdate}) 
       try {
         const form = new FormData();
         form.append("file", file);
-        const updated = await api(`/api/papers/${paper.id}/file`, {method: "POST", body: form});
+        const updated = await api(`/api/projects/${projectId}/papers/${paper.id}/file`, {
+          method: "POST",
+          body: form,
+        });
         onPaperUpdate?.(updated);
       } catch (attachErr) {
         setAttachError(attachErr.message);
@@ -350,7 +355,7 @@ export default function PaperViewer({paper, activeClaim, title, onPaperUpdate}) 
         setAttaching(false);
       }
     },
-    [paper.id, onPaperUpdate],
+    [projectId, paper.id, onPaperUpdate],
   );
 
   return (
@@ -388,7 +393,12 @@ export default function PaperViewer({paper, activeClaim, title, onPaperUpdate}) 
         <EvidenceStatus activeClaim={activeClaim} paper={paper} onPdf={paper.has_pdf} />
       </div>
       {paper.has_pdf ? (
-        <PdfPaperView paperId={paper.id} activeClaim={activeClaim} quoteScrollRef={pdfScrollRef} />
+        <PdfPaperView
+          projectId={projectId}
+          paperId={paper.id}
+          activeClaim={activeClaim}
+          quoteScrollRef={pdfScrollRef}
+        />
       ) : (
         <TextPaperView
           paper={paper}

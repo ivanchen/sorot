@@ -1,5 +1,16 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from "react";
+import {Link} from "react-router-dom";
 import {api} from "../api/client.js";
+import {
+  projectAuditProgressApi,
+  projectAuditQueueApi,
+  projectBulkAcceptApi,
+  projectBulkAcceptPreviewApi,
+  projectBulkAcceptUndoApi,
+  projectPaperClaimApi,
+  projectReviewCsv,
+  projectReviewMd,
+} from "../api/paths.js";
 import {VERDICT_LABELS, highlightNumbers} from "../utils/highlight.js";
 
 const RISK_LABELS = {
@@ -87,7 +98,7 @@ function ProgressPanel({progress}) {
   );
 }
 
-export default function BulkAuditView({onOpenPaper}) {
+export default function BulkAuditView({projectId, onPapersChange}) {
   const [progress, setProgress] = useState(null);
   const [queue, setQueue] = useState([]);
   const [index, setIndex] = useState(0);
@@ -100,13 +111,13 @@ export default function BulkAuditView({onOpenPaper}) {
 
   const reload = useCallback(async () => {
     const [queueBody, progressBody] = await Promise.all([
-      api("/api/audit/queue"),
-      api("/api/audit/progress"),
+      api(projectAuditQueueApi(projectId)),
+      api(projectAuditProgressApi(projectId)),
     ]);
     setQueue(queueBody.items);
     setProgress(progressBody);
     setIndex((i) => Math.min(i, Math.max(0, queueBody.items.length - 1)));
-  }, []);
+  }, [projectId]);
 
   useEffect(() => {
     reload().catch((err) => setError(err.message || "Failed to load queue"));
@@ -135,21 +146,22 @@ export default function BulkAuditView({onOpenPaper}) {
       setBusy(true);
       setError("");
       try {
-        await api(`/api/papers/${claim.paper_id}/claims/${claim.id}`, {
+        await api(projectPaperClaimApi(projectId, claim.paper_id, claim.id), {
           method: "PUT",
           body: JSON.stringify({verdict}),
         });
         const nextQueue = items.filter((item) => item.id !== claim.id);
         setQueue(nextQueue);
         setIndex((i) => Math.min(i, Math.max(0, nextQueue.length - 1)));
-        setProgress(await api("/api/audit/progress"));
+        setProgress(await api(projectAuditProgressApi(projectId)));
+        onPapersChange?.();
       } catch (err) {
         setError(err.message || "Could not save verdict");
       } finally {
         setBusy(false);
       }
     },
-    [],
+    [projectId, onPapersChange],
   );
 
   useEffect(() => {
@@ -183,7 +195,7 @@ export default function BulkAuditView({onOpenPaper}) {
     setError("");
     setConfirming(true);
     try {
-      setPreview(await api("/api/audit/bulk-accept/preview"));
+      setPreview(await api(projectBulkAcceptPreviewApi(projectId)));
     } catch (err) {
       setError(err.message || "Preview failed");
       setConfirming(false);
@@ -199,13 +211,14 @@ export default function BulkAuditView({onOpenPaper}) {
     setBusy(true);
     setError("");
     try {
-      await api("/api/audit/bulk-accept", {
+      await api(projectBulkAcceptApi(projectId), {
         method: "POST",
         body: JSON.stringify({claim_ids: preview.claims.map((c) => c.id)}),
       });
       setConfirming(false);
       setPreview(null);
       await reload();
+      onPapersChange?.();
     } catch (err) {
       setError(err.message || "Bulk accept failed");
     } finally {
@@ -219,11 +232,12 @@ export default function BulkAuditView({onOpenPaper}) {
     setBusy(true);
     setError("");
     try {
-      await api("/api/audit/bulk-accept/undo", {
+      await api(projectBulkAcceptUndoApi(projectId), {
         method: "POST",
         body: JSON.stringify({}),
       });
       await reload();
+      onPapersChange?.();
     } catch (err) {
       setError(err.message || "Undo failed");
     } finally {
@@ -240,7 +254,7 @@ export default function BulkAuditView({onOpenPaper}) {
   const exportSuffix = exportQuery ? `?${exportQuery}` : "";
 
   return (
-    <section className="page stack">
+    <section className="stack">
       <ProgressPanel progress={progress} />
 
       <div className="card">
@@ -347,9 +361,9 @@ export default function BulkAuditView({onOpenPaper}) {
                     <span className="badge b-muted">{current.kind}</span>
                     {riskBadges}
                   </div>
-                  <button type="button" className="link" onClick={() => onOpenPaper(current.paper_id)}>
+                  <Link className="link button" to={`/projects/${projectId}/papers/${current.paper_id}/audit`}>
                     Open paper
-                  </button>
+                  </Link>
                 </div>
                 <p className="note" style={{margin: "4px 0 8px"}}>
                   {current.paper_title}
@@ -408,10 +422,10 @@ export default function BulkAuditView({onOpenPaper}) {
           Include unaudited (labeled)
         </label>
         <div className="row" style={{marginTop: 12}}>
-          <a className="button" href={`/api/review.md${exportSuffix}`}>
+          <a className="button" href={`${projectReviewMd(projectId)}${exportSuffix}`}>
             Download review (Markdown)
           </a>
-          <a className="button" href={`/api/review.csv${exportSuffix}`}>
+          <a className="button" href={`${projectReviewCsv(projectId)}${exportSuffix}`}>
             Download review (CSV)
           </a>
         </div>
