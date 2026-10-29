@@ -1,4 +1,10 @@
-"""Export audited notes. Only claims the user marked "correct" are exported."""
+"""Export audited notes.
+
+By default, human-marked Correct notes export unmarked, and bulk-accepted Correct
+notes are included with a [bulk-accepted] label so they never look human-verified.
+Unaudited notes are omitted unless include_unaudited is set. Pass exclude_bulk to
+drop bulk-accepted rows entirely. Discarded papers (screening) are always omitted.
+"""
 
 import csv
 import io
@@ -18,12 +24,44 @@ def _source_label(claim: Claim, paper: Paper) -> str:
     return "own analysis"
 
 
-def correct_claims_by_column(paper: Paper) -> dict[str, list[Claim]]:
+def _trust_label(claim: Claim) -> str:
+    if claim.verdict is None:
+        return "unaudited"
+    if claim.verdict_source == "bulk":
+        return "bulk-accepted"
+    return ""
+
+
+def _format_claim_line(claim: Claim, paper: Paper, *, with_trust: bool) -> str:
+    source = _source_label(claim, paper)
+    text = claim.text + (f" ({source})" if source else "")
+    if with_trust:
+        trust = _trust_label(claim)
+        if trust:
+            text += f" [{trust}]"
+    return text
+
+
+def claims_for_export(
+    paper: Paper,
+    *,
+    exclude_bulk: bool = False,
+    include_unaudited: bool = False,
+) -> dict[str, list[Claim]]:
     grouped: dict[str, list[Claim]] = {column: [] for column in COLUMN_NAMES}
     for claim in paper.claims:
         if claim.verdict == "correct":
+            if exclude_bulk and claim.verdict_source == "bulk":
+                continue
+            grouped.setdefault(claim.column_name, []).append(claim)
+        elif include_unaudited and claim.verdict is None:
             grouped.setdefault(claim.column_name, []).append(claim)
     return grouped
+
+
+def correct_claims_by_column(paper: Paper) -> dict[str, list[Claim]]:
+    """Backward-compatible helper: Correct notes including bulk-accepted."""
+    return claims_for_export(paper, exclude_bulk=False, include_unaudited=False)
 
 
 def citation_label(paper: Paper) -> str:
@@ -31,41 +69,72 @@ def citation_label(paper: Paper) -> str:
     return f"{first_author} ({paper.year or 'n.d.'})"
 
 
-def paper_markdown(paper: Paper) -> str:
+def _use_saved_summary(
+    paper: Paper,
+    column: str,
+    claims: list[Claim],
+    *,
+    exclude_bulk: bool,
+    include_unaudited: bool,
+) -> bool:
+    """Saved summaries are user-written; skip them when export needs trust labels."""
+    saved = (paper.column_summaries or {}).get(column, "").strip()
+    if not saved:
+        return False
+    if include_unaudited or exclude_bulk:
+        return False
+    if any(claim.verdict_source == "bulk" for claim in claims):
+        return False
+    return True
+
+
+def paper_markdown(
+    paper: Paper,
+    *,
+    exclude_bulk: bool = False,
+    include_unaudited: bool = False,
+) -> str:
     lines = [f"### {paper.title or paper.filename}", ""]
     if paper.authors or paper.year:
         lines += [f"{paper.authors} ({paper.year or 'n.d.'})", ""]
-    grouped = correct_claims_by_column(paper)
+    grouped = claims_for_export(
+        paper, exclude_bulk=exclude_bulk, include_unaudited=include_unaudited
+    )
     for column in COLUMN_NAMES:
-        saved = (paper.column_summaries or {}).get(column, "").strip()
-        if saved:
+        claims = grouped.get(column, [])
+        if _use_saved_summary(
+            paper, column, claims, exclude_bulk=exclude_bulk, include_unaudited=include_unaudited
+        ):
             lines.append(f"**{column}**")
-            lines.append(f"- {saved}")
+            lines.append(f"- {(paper.column_summaries or {}).get(column, '').strip()}")
             lines.append("")
             continue
-        claims = grouped.get(column, [])
         if not claims:
             continue
         lines.append(f"**{column}**")
         for claim in claims:
-            source = _source_label(claim, paper)
-            lines.append(f"- {claim.text}" + (f" ({source})" if source else ""))
+            lines.append(f"- {_format_claim_line(claim, paper, with_trust=True)}")
         lines.append("")
     return "\n".join(lines).rstrip() + "\n"
 
 
 def _cell(claims: list[Claim], paper: Paper, separator: str) -> str:
-    parts = []
-    for claim in claims:
-        source = _source_label(claim, paper)
-        parts.append(claim.text + (f" ({source})" if source else ""))
-    return separator.join(parts)
+    return separator.join(_format_claim_line(claim, paper, with_trust=True) for claim in claims)
 
 
-def _column_export_text(paper: Paper, column: str, claims: list[Claim], separator: str) -> str:
-    saved = (paper.column_summaries or {}).get(column, "")
-    if saved.strip():
-        return saved.strip()
+def _column_export_text(
+    paper: Paper,
+    column: str,
+    claims: list[Claim],
+    separator: str,
+    *,
+    exclude_bulk: bool,
+    include_unaudited: bool,
+) -> str:
+    if _use_saved_summary(
+        paper, column, claims, exclude_bulk=exclude_bulk, include_unaudited=include_unaudited
+    ):
+        return (paper.column_summaries or {}).get(column, "").strip()
     return _cell(claims, paper, separator)
 
 
@@ -88,25 +157,6 @@ def _screening_csv_cells(paper: Paper) -> list[str]:
     ]
 
 
-def review_markdown(papers: list[Paper], project_description: str) -> str:
-    lines = ["# Literature review matrix", ""]
-    if project_description.strip():
-        lines += ["**My project:** " + project_description.strip(), ""]
-    header = ["Paper", *COLUMN_NAMES]
-    lines.append("| " + " | ".join(header) + " |")
-    lines.append("|" + "---|" * len(header))
-    for paper in exportable_papers(papers):
-        grouped = correct_claims_by_column(paper)
-        cells = [f"{paper.title or paper.filename} - {citation_label(paper)}"]
-        cells += [
-            _column_export_text(paper, column, grouped.get(column, []), "<br>") for column in COLUMN_NAMES
-        ]
-        lines.append("| " + " | ".join(cell.replace("|", "\\|") for cell in cells) + " |")
-    lines += ["", "## Notes per paper", ""]
-    lines += [paper_markdown(paper) for paper in exportable_papers(papers)]
-    return "\n".join(lines)
-
-
 SCREENING_CSV_HEADERS = [
     "venue",
     "venue_trusted",
@@ -118,17 +168,80 @@ SCREENING_CSV_HEADERS = [
 ]
 
 
-def review_csv(papers: list[Paper]) -> str:
+def review_markdown(
+    papers: list[Paper],
+    project_description: str,
+    *,
+    exclude_bulk: bool = False,
+    include_unaudited: bool = False,
+) -> str:
+    lines = ["# Literature review matrix", ""]
+    if project_description.strip():
+        lines += ["**My project:** " + project_description.strip(), ""]
+    note_bits = []
+    if not exclude_bulk:
+        note_bits.append("bulk-accepted Correct notes are tagged `[bulk-accepted]`")
+    else:
+        note_bits.append("bulk-accepted notes are excluded")
+    if include_unaudited:
+        note_bits.append("unaudited notes are tagged `[unaudited]`")
+    lines += ["**Export note:** " + "; ".join(note_bits) + ".", ""]
+    header = ["Paper", *COLUMN_NAMES]
+    lines.append("| " + " | ".join(header) + " |")
+    lines.append("|" + "---|" * len(header))
+    for paper in exportable_papers(papers):
+        grouped = claims_for_export(
+            paper, exclude_bulk=exclude_bulk, include_unaudited=include_unaudited
+        )
+        cells = [f"{paper.title or paper.filename} - {citation_label(paper)}"]
+        cells += [
+            _column_export_text(
+                paper,
+                column,
+                grouped.get(column, []),
+                "<br>",
+                exclude_bulk=exclude_bulk,
+                include_unaudited=include_unaudited,
+            )
+            for column in COLUMN_NAMES
+        ]
+        lines.append("| " + " | ".join(cell.replace("|", "\\|") for cell in cells) + " |")
+    lines += ["", "## Notes per paper", ""]
+    lines += [
+        paper_markdown(paper, exclude_bulk=exclude_bulk, include_unaudited=include_unaudited)
+        for paper in exportable_papers(papers)
+    ]
+    return "\n".join(lines)
+
+
+def review_csv(
+    papers: list[Paper],
+    *,
+    exclude_bulk: bool = False,
+    include_unaudited: bool = False,
+) -> str:
     buffer = io.StringIO()
     writer = csv.writer(buffer)
     writer.writerow(
         ["title", "authors", "year", "filename", *SCREENING_CSV_HEADERS, *COLUMN_NAMES]
     )
     for paper in exportable_papers(papers):
-        grouped = correct_claims_by_column(paper)
+        grouped = claims_for_export(
+            paper, exclude_bulk=exclude_bulk, include_unaudited=include_unaudited
+        )
         writer.writerow(
             [paper.title, paper.authors, paper.year, paper.filename]
             + _screening_csv_cells(paper)
-            + [_column_export_text(paper, column, grouped.get(column, []), "\n") for column in COLUMN_NAMES]
+            + [
+                _column_export_text(
+                    paper,
+                    column,
+                    grouped.get(column, []),
+                    "\n",
+                    exclude_bulk=exclude_bulk,
+                    include_unaudited=include_unaudited,
+                )
+                for column in COLUMN_NAMES
+            ]
         )
     return buffer.getvalue()

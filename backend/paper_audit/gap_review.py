@@ -9,7 +9,7 @@ from paper_audit.extract import (
     ExtractionError,
     ExtractedClaim,
     _request_json,
-    build_paper_text,
+    build_prioritized_paper_text,
     credentials_configured,
 )
 from paper_audit.ai_prompts import default_completeness_review_prompt
@@ -104,7 +104,7 @@ def run_completeness_review(
                 f"<project_description>\n{project_description.strip()}\n</project_description>\n\n"
                 f"<column_summaries>\n{_summaries_block(column_summaries)}\n</column_summaries>\n\n"
                 f"<existing_claims>\n{_existing_notes_block(paper)}\n</existing_claims>\n\n"
-                f"<paper>\n{build_paper_text(paragraphs)}\n</paper>"
+                f"<paper>\n{build_prioritized_paper_text(paragraphs)}\n</paper>"
             ),
         },
     ]
