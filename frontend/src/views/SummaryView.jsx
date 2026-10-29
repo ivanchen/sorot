@@ -1,13 +1,13 @@
 import {useEffect, useState} from "react";
 import {apiText} from "../api/client.js";
 
-export default function SummaryView({paper, onBackToAudit, onBackToLibrary}) {
+export default function SummaryView({paper, projectId, onBackToAudit, onBackToLibrary}) {
   const [exportText, setExportText] = useState("");
   const [copyLabel, setCopyLabel] = useState("Copy as Markdown");
 
   useEffect(() => {
-    apiText(`/api/papers/${paper.id}/export.md`).then(setExportText);
-  }, [paper.id]);
+    apiText(`/api/projects/${projectId}/papers/${paper.id}/export.md`).then(setExportText);
+  }, [projectId, paper.id]);
 
   const count = (verdict) => paper.claims.filter((c) => c.verdict === verdict).length;
 

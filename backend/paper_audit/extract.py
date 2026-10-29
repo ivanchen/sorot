@@ -13,6 +13,7 @@ from typing import Literal
 import openai
 from pydantic import BaseModel, Field, ValidationError
 
+from paper_audit.ai_prompts import coerce_message_content, default_extraction_prompt
 from paper_audit.config import settings
 from paper_audit.pdf import ParsedParagraph
 
@@ -27,32 +28,17 @@ OUTPUT_EXAMPLE = {
     "claims": [
         {"column": "Problem", "kind": "extract", "text": "Short note.", "quote": "exact words copied from the paper", "rationale": None},
         {"column": "Limitations", "kind": "inference", "text": "Short note.", "quote": None, "rationale": "Derived from the Evaluation section."},
-        {"column": "So what", "kind": "draft", "text": "How this relates to my project.", "quote": None, "rationale": None},
+        {
+            "column": "So what",
+            "kind": "draft",
+            "text": "How this relates to my project.",
+            "quote": None,
+            "rationale": "One sentence on why the draft fits or gaps vs the research question.",
+        },
     ],
 }
 
-SYSTEM_PROMPT = f"""You help a graduate student write the related-work section of a research \
-literature review. You read one paper and produce short notes the student will audit against \
-the paper text.
-
-Rules:
-- Write claims in four columns: Problem, Method, Finding, Limitations. Aim for 1-3 claims per column.
-- kind "extract": something the paper states. Give `quote`: an exact, contiguous span copied \
-character for character from the paper text (10-40 words). No ellipses, no paraphrase, no \
-stitching of separate sentences. Do not include the [p.N] markers. A program will search for \
-the quote; if it is not found, the claim is treated as fabricated.
-- kind "inference": your own reading that the paper does not state (for example a missing \
-baseline). Set `quote` to null and explain in `rationale` which sections it is derived from.
-- Copy numbers exactly. Do not round or convert them.
-- Finally add exactly one claim in column "So what" with kind "draft", quote null: one or two \
-sentences on how this paper relates to the student's project and what gap remains. If the \
-project description is empty, write a fill-in-the-blank template instead.
-- Fill title, authors (comma separated) and year from the paper; use "" if unknown.
-
-Answer with one JSON object only, in exactly this shape:
-{json.dumps(OUTPUT_EXAMPLE, indent=2)}
-`column` must be one of "Problem", "Method", "Finding", "Limitations", "So what". \
-`kind` must be one of "extract", "inference", "draft"."""
+SYSTEM_PROMPT = default_extraction_prompt()
 
 
 class ExtractedClaim(BaseModel):
@@ -82,11 +68,26 @@ def build_paper_text(paragraphs: list[ParsedParagraph]) -> str:
     return "\n".join(f"[p.{paragraph.page_number}] {paragraph.text}" for paragraph in paragraphs)
 
 
+def _sanitize_messages(messages: list[dict]) -> list[dict]:
+    cleaned = []
+    for index, message in enumerate(messages):
+        role = message.get("role", "user")
+        label = f"messages[{index}]"
+        try:
+            content = coerce_message_content(message.get("content"), label=label)
+        except ValueError as error:
+            raise ExtractionError(
+                "Invalid AI prompt configuration. Open AI prompts in Settings and reset to default, then retry."
+            ) from error
+        cleaned.append({"role": role, "content": content})
+    return cleaned
+
+
 def _request_json(client: openai.OpenAI, messages: list[dict]) -> tuple[str, str]:
     try:
         response = client.chat.completions.create(
             model=settings.deepseek_model,
-            messages=messages,
+            messages=_sanitize_messages(messages),
             response_format={"type": "json_object"},
             max_tokens=MAX_OUTPUT_TOKENS,
             temperature=0,
@@ -103,7 +104,12 @@ def _request_json(client: openai.OpenAI, messages: list[dict]) -> tuple[str, str
     return choice.message.content or "", choice.finish_reason
 
 
-def run_extraction(paragraphs: list[ParsedParagraph], project_description: str) -> Extraction:
+def run_extraction(
+    paragraphs: list[ParsedParagraph],
+    project_description: str,
+    *,
+    system_prompt: str | None = None,
+) -> Extraction:
     if not settings.deepseek_api_key:
         raise ExtractionError("DeepSeek API key is missing. Set DEEPSEEK_API_KEY in .env and restart.")
 
@@ -112,8 +118,9 @@ def run_extraction(paragraphs: list[ParsedParagraph], project_description: str) 
         base_url=settings.deepseek_base_url,
         timeout=REQUEST_TIMEOUT_SECONDS,
     )
+    system = system_prompt if isinstance(system_prompt, str) and system_prompt.strip() else SYSTEM_PROMPT
     messages = [
-        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "system", "content": system},
         {
             "role": "user",
             "content": (

@@ -12,6 +12,7 @@ from paper_audit.extract import (
     build_paper_text,
     credentials_configured,
 )
+from paper_audit.ai_prompts import default_completeness_review_prompt
 from paper_audit.config import settings
 from paper_audit.models import COLUMN_NAMES, Claim, Paper
 from paper_audit.pdf import ParsedParagraph
@@ -46,21 +47,7 @@ OUTPUT_EXAMPLE = {
     ],
 }
 
-SYSTEM_PROMPT = f"""You review a graduate student's literature-review notes for ONE paper.
-
-The student already audited initial AI notes and wrote one paragraph per column (Problem, Method, \
-Finding, Limitations, So what). Your job:
-1. Judge whether each column summary is adequate for a related-work matrix (adequate / partial / weak).
-2. Suggest NEW claims only where important paper content is missing from their summaries.
-3. Do NOT repeat points already covered in existing notes or column summaries.
-4. Prefer 0-2 additional claims total; only suggest more if a column is clearly weak.
-5. For kind "extract": exact quote rules match initial extraction (10-40 words, contiguous, from paper).
-6. For kind "inference": quote null, rationale required.
-7. Do not add another "So what" draft claim; comment on So what in `columns` only.
-
-Answer with one JSON object only:
-{json.dumps(OUTPUT_EXAMPLE, indent=2)}
-`adequacy` must be "adequate", "partial", or "weak". `additional_claims` may be []."""
+SYSTEM_PROMPT = default_completeness_review_prompt()
 
 
 class ColumnAssessment(BaseModel):
@@ -98,6 +85,8 @@ def run_completeness_review(
     project_description: str,
     paper: Paper,
     column_summaries: dict[str, str],
+    *,
+    system_prompt: str | None = None,
 ) -> CompletenessReview:
     if not credentials_configured():
         raise ExtractionError("DeepSeek API key is missing. Set DEEPSEEK_API_KEY in .env and restart.")
@@ -108,7 +97,7 @@ def run_completeness_review(
         timeout=REQUEST_TIMEOUT_SECONDS,
     )
     messages = [
-        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "system", "content": system_prompt or SYSTEM_PROMPT},
         {
             "role": "user",
             "content": (
