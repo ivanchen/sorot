@@ -26,15 +26,19 @@ a sentence about how it relates to your work and what gap remains. Edit it befor
 Requirements: Python 3.13+, [uv](https://docs.astral.sh/uv/), MySQL 8+.
 
 ```bash
+cd backend
 uv sync
-cp .env.example .env        # then edit .env
+cp ../.env.example ../.env        # then edit .env at the repo root
 ```
 
-`.env` keys:
+`.env` keys (repo root):
 
 | Key | Meaning |
 |---|---|
-| `DATABASE_URL` | `mysql+pymysql://USER:PASSWORD@localhost:3306/paper_audit` |
+| `DB_CONNECTION` | Driver name; `mysql` maps to SQLAlchemy `mysql+pymysql` |
+| `DB_HOST` / `DB_PORT` | MySQL host and port |
+| `DB_DATABASE` | Database name |
+| `DB_USERNAME` / `DB_PASSWORD` | MySQL credentials |
 | `SESSION_SECRET` | Long random string used to sign login cookies |
 | `SEED_USERNAME` / `SEED_PASSWORD` | Login account created by the seed command |
 | `DEEPSEEK_API_KEY` | DeepSeek API key (from platform.deepseek.com) |
@@ -43,26 +47,44 @@ cp .env.example .env        # then edit .env
 
 ### Database
 
-Create the database and the MySQL user named in `DATABASE_URL` (asks for your MySQL root password):
+Create the database and the MySQL user named by the `DB_*` vars (asks for your MySQL root password):
 
 ```bash
-./scripts/setup_mysql.sh
+./backend/scripts/setup_mysql.sh
 ```
 
-Then create the tables with Alembic and the login account:
+Then from `backend/`, create the tables with Alembic and the login account:
 
 ```bash
+cd backend
 uv run alembic upgrade head
 uv run python -m paper_audit.seed
 ```
 
-After you change `paper_audit/models.py`, create a migration with
-`uv run alembic revision --autogenerate -m "describe change"` and review it before running `upgrade head`.
+After you change `backend/paper_audit/models.py`, create a migration with
+`uv run alembic revision --autogenerate -m "describe change"` (from `backend/`) and review it before running `upgrade head`.
 
 ### Run
 
+**Development** (React hot reload + API):
+
 ```bash
-uv run uvicorn paper_audit.main:app --port 8000 --reload
+cd backend && uv run uvicorn paper_audit.main:app --port 8000 --reload
+```
+
+In another terminal:
+
+```bash
+cd frontend && npm install && npm run dev
+```
+
+Open http://localhost:5173 (Vite proxies `/api` to the backend). If the API runs on another port, set `VITE_API_TARGET=http://127.0.0.1:8000 npm run dev`.
+
+**Production-style** (single server):
+
+```bash
+cd frontend && npm install && npm run build
+cd backend && uv run uvicorn paper_audit.main:app --port 8000 --reload
 ```
 
 Open http://localhost:8000 and sign in. Without an API key you can still click
@@ -71,6 +93,7 @@ Open http://localhost:8000 and sign in. Without an API key you can still click
 ## Tests
 
 ```bash
+cd backend
 uv run pytest
 ```
 
@@ -87,17 +110,11 @@ Tests use in-memory SQLite and a fake DeepSeek response, so they need neither My
 ## Project layout
 
 ```
-paper_audit/
-  main.py        FastAPI routes (JSON API under /api, frontend at /)
-  models.py      SQLAlchemy models: users, papers, paragraphs, claims
-  auth.py        scrypt password hashing, login session
-  pdf.py         PDF to cleaned paragraphs with page numbers
-  textclean.py   text normalization shared by ingestion and verification
-  verify.py      quote location and number checks (no AI)
-  extract.py     DeepSeek JSON-mode call
-  export.py      Markdown/CSV literature review export
-  sample.py      built-in demo paper
-  static/        login page and single-page frontend (plain JS)
-alembic/         database migrations
-tests/
+backend/
+  paper_audit/   FastAPI package (JSON API under /api, serves frontend at /)
+  alembic/       database migrations
+  tests/
+  scripts/
+frontend/        Vite + React UI (`npm run dev` / `npm run build` → `dist/`)
+.env             secrets (repo root)
 ```

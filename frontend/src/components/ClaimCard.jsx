@@ -1,0 +1,159 @@
+import {VERDICT_LABELS, highlightNumbers, pagesOf} from "../utils/highlight.js";
+
+export default function ClaimCard({
+  claim,
+  paper,
+  active,
+  onSelect,
+  onVerdict,
+  onDraftChange,
+  correctionDraft,
+  onCorrectionChange,
+  onReverifyClaim,
+  reverifying,
+}) {
+  const addonBadge =
+    claim.origin === "gap_review" ? <span className="badge b-inf">Suggested add-on</span> : null;
+  let badge = null;
+  let extra = null;
+
+  if (claim.kind === "extract") {
+    if (claim.verification_status === "not_found") {
+      badge = <span className="badge b-bad">Quote not found</span>;
+      extra = (
+        <div className="alert bad">
+          The AI cited “{claim.quote}”, but this text isn't in the paper. Suggested verdict: Wrong.
+        </div>
+      );
+    } else {
+      const loose = claim.verification_status === "verified_loose";
+      badge = (
+        <span className={`badge ${loose ? "b-warn" : "b-ok"}`}>
+          Quote {loose ? "found (loose)" : "verified"} · p.{pagesOf(claim, paper).join(", ")}
+        </span>
+      );
+      extra = claim.quote ? <div className="quote">“{claim.quote}”</div> : null;
+    }
+    if (claim.number_warnings?.length) {
+      extra = (
+        <>
+          {extra}
+          <div className="alert warn">
+            Number{claim.number_warnings.length > 1 ? "s" : ""}{" "}
+            {claim.number_warnings.join(", ")} in the note{" "}
+            {claim.number_warnings.length > 1 ? "do" : "does"} not appear in the quote. Check it against
+            the paper.
+          </div>
+        </>
+      );
+    }
+  } else if (claim.kind === "inference") {
+    badge = <span className="badge b-inf">AI inference</span>;
+    extra = <div className="alert inf">{claim.rationale || ""}</div>;
+  } else {
+    badge = <span className="badge b-inf">Draft from your project</span>;
+    extra = (
+      <textarea
+        aria-label="Edit draft"
+        value={claim.text}
+        onClick={(e) => e.stopPropagation()}
+        onChange={(e) => onDraftChange(claim.id, e.target.value)}
+      />
+    );
+  }
+
+  const humanCorrected = Boolean(claim.original_ai_text);
+
+  const body =
+    claim.kind === "draft" ? null : (
+      <>
+        {humanCorrected && (
+          <div className="ai-original">
+            <span className="badge b-muted">Original (AI — wrong)</span>
+            <p className="ai-original-text">{claim.original_ai_text}</p>
+            {claim.original_ai_quote ? (
+              <div className="quote muted">“{claim.original_ai_quote}”</div>
+            ) : null}
+          </div>
+        )}
+        {humanCorrected ? <span className="badge b-ok">Your correction</span> : null}
+        <p dangerouslySetInnerHTML={{__html: highlightNumbers(claim.text)}} />
+      </>
+    );
+
+  const showCorrection =
+    claim.verdict === "wrong" && (claim.kind === "extract" || claim.kind === "inference");
+  const draft = correctionDraft || {text: claim.text, quote: claim.quote || ""};
+
+  return (
+    <div
+      className={`claim ${active ? "active" : ""}`}
+      role="button"
+      tabIndex={0}
+      onClick={() => onSelect(claim.id)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") onSelect(claim.id);
+      }}
+    >
+      {addonBadge}
+      {badge}
+      {body}
+      {extra}
+      {showCorrection && (
+        <div className="correction" onClick={(e) => e.stopPropagation()}>
+          <p className="note" style={{margin: "8px 0 6px"}}>
+            Fix the note and paste an <b>exact quote</b> from the paper (use <b>Find quote</b> on the PDF).
+          </p>
+          <label className="note">Corrected note</label>
+          <textarea
+            aria-label="Corrected note"
+            value={draft.text}
+            onChange={(e) => onCorrectionChange(claim.id, {text: e.target.value, quote: draft.quote})}
+            rows={3}
+          />
+          {claim.kind === "extract" && (
+            <>
+              <label className="note">Exact quote from paper</label>
+              <textarea
+                aria-label="Exact quote from paper"
+                value={draft.quote}
+                onChange={(e) => onCorrectionChange(claim.id, {text: draft.text, quote: e.target.value})}
+                rows={3}
+              />
+            </>
+          )}
+          <div className="row" style={{marginTop: 8}}>
+            <button
+              type="button"
+              className="primary"
+              disabled={reverifying || (claim.kind === "extract" && !draft.quote.trim())}
+              onClick={() => onReverifyClaim(claim.id, draft)}
+            >
+              {reverifying ? "Checking…" : "Check quote in paper"}
+            </button>
+          </div>
+          {claim.verdict === "wrong" && claim.verification_status === "not_found" && claim.quote && (
+            <div className="alert bad" style={{marginTop: 8}}>
+              Quote still not found. Adjust the quote or mark Correct only if you accept the risk.
+            </div>
+          )}
+        </div>
+      )}
+      <div className="verdicts">
+        {Object.entries(VERDICT_LABELS).map(([value, label]) => (
+          <button
+            key={value}
+            type="button"
+            className={claim.verdict === value ? `sel-${value}` : ""}
+            onClick={(e) => {
+              e.stopPropagation();
+              onVerdict(claim.id, value);
+            }}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
