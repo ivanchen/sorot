@@ -278,13 +278,18 @@ export default function LibraryView({page, onPageChange, onInitialNav, onOpenPap
           </div>
         )}
         <div className="row" style={{marginTop: 12}}>
+          <button type="button" className="primary" onClick={() => onPageChange("queue")}>
+            Open audit queue
+          </button>
           <a className="button" href="/api/review.md">
             Download review (Markdown)
           </a>
           <a className="button" href="/api/review.csv">
             Download review (CSV)
           </a>
-          <span className="note">Only notes you marked Correct are exported.</span>
+          <span className="note">
+            Correct notes export; bulk-accepted ones are tagged. Use Audit queue for unfinished reviews.
+          </span>
         </div>
       </div>
     </section>

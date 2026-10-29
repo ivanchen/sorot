@@ -2,6 +2,7 @@ export const SIDEBAR_PAGES = [
   {id: "project", label: "Your project"},
   {id: "add", label: "Add papers"},
   {id: "papers", label: "Papers"},
+  {id: "queue", label: "Audit queue"},
 ];
 
 export default function AppShell({

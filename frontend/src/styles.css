@@ -124,3 +124,17 @@ ul.review-columns li{margin-bottom:4px}
 .sum div{flex:1 1 120px;border:1px solid var(--line);border-radius:10px;padding:10px;text-align:center}
 .sum b{display:block;font-size:22px}
 pre{white-space:pre-wrap;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;font-size:13px;overflow-x:auto}
+
+/* cross-paper audit queue */
+.queue-layout{display:grid;grid-template-columns:minmax(220px,34%) minmax(0,1fr);gap:12px;margin-top:12px}
+@media(max-width:860px){.queue-layout{grid-template-columns:1fr}}
+.queue-list{max-height:min(70vh,640px);overflow:auto;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+.queue-item{display:block;width:100%;text-align:left;border:none;border-bottom:1px solid var(--line);border-radius:0;background:transparent;padding:10px 12px;cursor:pointer}
+.queue-item:last-child{border-bottom:none}
+.queue-item:hover{background:var(--surface)}
+.queue-item.active{background:var(--accent-soft)}
+.queue-item-text{display:block;font-size:13px;margin-top:2px;color:var(--text)}
+.queue-detail{cursor:default}
+.bulk-preview-list{margin:8px 0 0;padding-left:1.2em;max-height:240px;overflow:auto;font-size:13px}
+.bulk-preview-list li{margin-bottom:8px}
+kbd{font:12px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:1px 5px;background:var(--surface)}

@@ -11,6 +11,12 @@ from sqlalchemy.orm import Session, selectinload
 from starlette.middleware.sessions import SessionMiddleware
 
 from paper_audit import extract, sample
+from paper_audit.audit_queue import (
+    is_low_risk_for_bulk,
+    low_risk_candidates,
+    overall_progress,
+    unaudited_claims,
+)
 from paper_audit.claims import (
     apply_quote_support,
     claim_from_extracted,
@@ -59,12 +65,21 @@ class ColumnSummariesRequest(BaseModel):
     summaries: dict[str, str]
 
 
+class BulkAcceptRequest(BaseModel):
+    claim_ids: list[int]
+
+
+class BulkUndoRequest(BaseModel):
+    claim_ids: list[int] | None = None
+
+
 # ---------- serialization ----------
 
 
 def claim_to_dict(claim: Claim) -> dict:
     return {
         "id": claim.id,
+        "paper_id": claim.paper_id,
         "column": claim.column_name,
         "kind": claim.kind,
         "text": claim.text,
@@ -78,12 +93,25 @@ def claim_to_dict(claim: Claim) -> dict:
         "highlight_rects": claim.highlight_rects,
         "number_warnings": claim.number_warnings,
         "verdict": claim.verdict,
+        "verdict_source": claim.verdict_source,
         "origin": claim.origin,
+    }
+
+
+def queue_item_dict(paper: Paper, claim: Claim, risk_score: int, reasons: list[str]) -> dict:
+    return {
+        **claim_to_dict(claim),
+        "paper_id": paper.id,
+        "paper_title": paper.title or paper.filename,
+        "paper_filename": paper.filename,
+        "risk_score": risk_score,
+        "risk_reasons": reasons,
     }
 
 
 def paper_summary(paper: Paper) -> dict:
     audited = sum(1 for claim in paper.claims if claim.verdict)
+    bulk_accepted = sum(1 for claim in paper.claims if claim.verdict_source == "bulk")
     return {
         "id": paper.id,
         "filename": paper.filename,
@@ -92,7 +120,14 @@ def paper_summary(paper: Paper) -> dict:
         "year": paper.year,
         "claim_count": len(paper.claims),
         "audited_count": audited,
+        "unaudited_count": len(paper.claims) - audited,
         "correct_count": sum(1 for claim in paper.claims if claim.verdict == "correct"),
+        "bulk_accepted_count": bulk_accepted,
+        "human_correct_count": sum(
+            1
+            for claim in paper.claims
+            if claim.verdict == "correct" and claim.verdict_source != "bulk"
+        ),
         "not_found_count": sum(1 for claim in paper.claims if claim.verification_status == "not_found"),
         "created_at": paper.created_at.isoformat(),
     }
@@ -428,6 +463,7 @@ def update_claim(
         if body.verdict not in VERDICTS:
             raise HTTPException(status_code=422, detail=f"verdict must be one of {VERDICTS}")
         claim.verdict = body.verdict
+        claim.verdict_source = "human"
     if body.text is not None:
         if claim.kind not in ("draft", "extract", "inference"):
             raise HTTPException(status_code=422, detail="This claim type cannot be edited")
@@ -448,27 +484,154 @@ def update_claim(
     return claim_to_dict(claim)
 
 
+# ---------- cross-paper audit queue & bulk accept ----------
+
+
+@app.get("/api/audit/queue")
+def audit_queue(user: User = Depends(current_user), db: Session = Depends(get_db)) -> dict:
+    papers = user_papers(db, user)
+    items = [
+        queue_item_dict(paper, claim, risk.score, risk.reasons)
+        for paper, claim, risk in unaudited_claims(papers)
+    ]
+    return {"items": items, "count": len(items)}
+
+
+@app.get("/api/audit/progress")
+def audit_progress(user: User = Depends(current_user), db: Session = Depends(get_db)) -> dict:
+    return overall_progress(user_papers(db, user))
+
+
+@app.get("/api/audit/bulk-accept/preview")
+def bulk_accept_preview(user: User = Depends(current_user), db: Session = Depends(get_db)) -> dict:
+    candidates = low_risk_candidates(user_papers(db, user))
+    return {
+        "criteria": {
+            "kind": "extract",
+            "verification_status": ["verified", "verified_loose"],
+            "quote_support": "supported",
+            "number_warnings": "empty",
+            "verdict": None,
+        },
+        "count": len(candidates),
+        "claims": [
+            queue_item_dict(paper, claim, 0, ["low_risk"]) for paper, claim in candidates
+        ],
+    }
+
+
+@app.post("/api/audit/bulk-accept")
+def bulk_accept(
+    body: BulkAcceptRequest,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    if not body.claim_ids:
+        raise HTTPException(status_code=422, detail="claim_ids must not be empty")
+    papers = user_papers(db, user)
+    by_id = {claim.id: (paper, claim) for paper in papers for claim in paper.claims}
+    accepted: list[dict] = []
+    skipped: list[dict] = []
+    for claim_id in body.claim_ids:
+        row = by_id.get(claim_id)
+        if row is None:
+            skipped.append({"id": claim_id, "reason": "not_found"})
+            continue
+        paper, claim = row
+        if not is_low_risk_for_bulk(claim):
+            skipped.append({"id": claim_id, "reason": "not_low_risk"})
+            continue
+        claim.verdict = "correct"
+        claim.verdict_source = "bulk"
+        accepted.append(claim_to_dict(claim))
+    db.commit()
+    return {
+        "accepted_count": len(accepted),
+        "skipped": skipped,
+        "accepted": accepted,
+        "progress": overall_progress(user_papers(db, user)),
+    }
+
+
+@app.post("/api/audit/bulk-accept/undo")
+def bulk_accept_undo(
+    body: BulkUndoRequest,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    papers = user_papers(db, user)
+    bulk_claims = [
+        claim
+        for paper in papers
+        for claim in paper.claims
+        if claim.verdict_source == "bulk"
+    ]
+    if body.claim_ids is not None:
+        wanted = set(body.claim_ids)
+        bulk_claims = [claim for claim in bulk_claims if claim.id in wanted]
+    undone_ids: list[int] = []
+    for claim in bulk_claims:
+        claim.verdict = None
+        claim.verdict_source = None
+        undone_ids.append(claim.id)
+    db.commit()
+    return {
+        "undone_count": len(undone_ids),
+        "undone_ids": undone_ids,
+        "progress": overall_progress(user_papers(db, user)),
+    }
+
+
 # ---------- exports ----------
 
 
 @app.get("/api/papers/{paper_id}/export.md", response_class=PlainTextResponse)
-def export_paper(paper_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)) -> str:
-    return paper_markdown(owned_paper(db, user, paper_id))
+def export_paper(
+    paper_id: int,
+    exclude_bulk: bool = False,
+    include_unaudited: bool = False,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+) -> str:
+    return paper_markdown(
+        owned_paper(db, user, paper_id),
+        exclude_bulk=exclude_bulk,
+        include_unaudited=include_unaudited,
+    )
 
 
 @app.get("/api/review.md", response_class=PlainTextResponse)
-def export_review_markdown(user: User = Depends(current_user), db: Session = Depends(get_db)):
+def export_review_markdown(
+    exclude_bulk: bool = False,
+    include_unaudited: bool = False,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+):
     return PlainTextResponse(
-        review_markdown(user_papers(db, user), user.project_description),
+        review_markdown(
+            user_papers(db, user),
+            user.project_description,
+            exclude_bulk=exclude_bulk,
+            include_unaudited=include_unaudited,
+        ),
         media_type="text/markdown",
         headers={"Content-Disposition": 'attachment; filename="literature-review.md"'},
     )
 
 
 @app.get("/api/review.csv")
-def export_review_csv(user: User = Depends(current_user), db: Session = Depends(get_db)):
+def export_review_csv(
+    exclude_bulk: bool = False,
+    include_unaudited: bool = False,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+):
     return PlainTextResponse(
-        review_csv(user_papers(db, user)),
+        review_csv(
+            user_papers(db, user),
+            exclude_bulk=exclude_bulk,
+            include_unaudited=include_unaudited,
+        ),
         media_type="text/csv",
         headers={"Content-Disposition": 'attachment; filename="literature-review.csv"'},
     )

@@ -18,8 +18,13 @@ How it works:
      (`supported` / `partial` / `unsupported`); if the API key is missing or the call
      fails, support stays `unchecked` and the audit still works.
 4. **You audit** each note: Correct, Wrong, or Unsure (about 5 minutes per paper).
-5. **Export** only the notes you marked Correct: a literature review matrix
-   (Markdown or CSV, one row per paper) plus per-paper notes with page numbers.
+   Or use the **Audit queue** across all papers (riskiest notes first, keyboard
+   shortcuts). You can **propose low-risk bulk accept** (verified quote + support
+   check says supported): you review the list and confirm before anything is saved;
+   those verdicts are recorded as bulk-accepted and can be undone.
+5. **Export** works before every paper is finished: human Correct notes export
+   unmarked; bulk-accepted notes are tagged `[bulk-accepted]` (or excluded); optional
+   `[unaudited]` inclusion. Nothing unreviewed passes as hand-verified.
 
 The "So what" note is drafted from your project description, so each paper ends with
 a sentence about how it relates to your work and what gap remains. Edit it before marking it.
