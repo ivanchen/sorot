@@ -17,7 +17,7 @@ export default function LoginPage() {
       body: JSON.stringify({username: username.trim(), password}),
     });
     if (response.ok) {
-      navigate("/", {replace: true});
+      navigate("/projects", {replace: true});
       return;
     }
     const data = await response.json().catch(() => ({}));
@@ -27,7 +27,7 @@ export default function LoginPage() {
   return (
     <div className="wrap">
       <form className="card center" onSubmit={onSubmit} style={{maxWidth: 380, marginTop: "12vh"}}>
-        <h1 style={{marginBottom: 4}}>Paper Audit</h1>
+        <h1 style={{marginBottom: 4}}>Sorot</h1>
         <p className="note" style={{marginTop: 0}}>
           Evidence-linked notes for your literature review.
         </p>

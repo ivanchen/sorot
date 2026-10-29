@@ -127,7 +127,9 @@ def test_long_paper_uses_two_column_passes(monkeypatch):
 
 
 def test_system_prompt_defines_columns():
-    prompt = extract.SYSTEM_PROMPT.lower()
+    from paper_audit.ai_prompts import default_extraction_prompt
+
+    prompt = default_extraction_prompt().lower()
     assert "research question" in prompt
     assert "participants" in prompt
     assert "exact numbers" in prompt or "effect sizes" in prompt

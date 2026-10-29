@@ -3,13 +3,14 @@
 By default, human-marked Correct notes export unmarked, and bulk-accepted Correct
 notes are included with a [bulk-accepted] label so they never look human-verified.
 Unaudited notes are omitted unless include_unaudited is set. Pass exclude_bulk to
-drop bulk-accepted rows entirely.
+drop bulk-accepted rows entirely. Discarded papers (screening) are always omitted.
 """
 
 import csv
 import io
 
 from paper_audit.models import COLUMN_NAMES, Claim, Paper
+from paper_audit.screening import display_venue, is_discarded, normalize_screening
 
 
 def _source_label(claim: Claim, paper: Paper) -> str:
@@ -137,6 +138,36 @@ def _column_export_text(
     return _cell(claims, paper, separator)
 
 
+def exportable_papers(papers: list[Paper]) -> list[Paper]:
+    return [paper for paper in papers if not is_discarded(paper.screening)]
+
+
+def _screening_csv_cells(paper: Paper) -> list[str]:
+    s = normalize_screening(paper.screening)
+    cats = ", ".join(s["categories"])
+    rel = s["relevance"] if s["relevance"] is not None else ""
+    return [
+        display_venue(s),
+        s["venue_trusted"],
+        s["peer_reviewed"],
+        cats,
+        str(rel) if rel != "" else "",
+        s.get("relevance_reason") or "",
+        s["decision"],
+    ]
+
+
+SCREENING_CSV_HEADERS = [
+    "venue",
+    "venue_trusted",
+    "peer_reviewed",
+    "categories",
+    "relevance",
+    "relevance_reason",
+    "decision",
+]
+
+
 def review_markdown(
     papers: list[Paper],
     project_description: str,
@@ -158,7 +189,7 @@ def review_markdown(
     header = ["Paper", *COLUMN_NAMES]
     lines.append("| " + " | ".join(header) + " |")
     lines.append("|" + "---|" * len(header))
-    for paper in papers:
+    for paper in exportable_papers(papers):
         grouped = claims_for_export(
             paper, exclude_bulk=exclude_bulk, include_unaudited=include_unaudited
         )
@@ -178,7 +209,7 @@ def review_markdown(
     lines += ["", "## Notes per paper", ""]
     lines += [
         paper_markdown(paper, exclude_bulk=exclude_bulk, include_unaudited=include_unaudited)
-        for paper in papers
+        for paper in exportable_papers(papers)
     ]
     return "\n".join(lines)
 
@@ -191,13 +222,16 @@ def review_csv(
 ) -> str:
     buffer = io.StringIO()
     writer = csv.writer(buffer)
-    writer.writerow(["title", "authors", "year", "filename", *COLUMN_NAMES])
-    for paper in papers:
+    writer.writerow(
+        ["title", "authors", "year", "filename", *SCREENING_CSV_HEADERS, *COLUMN_NAMES]
+    )
+    for paper in exportable_papers(papers):
         grouped = claims_for_export(
             paper, exclude_bulk=exclude_bulk, include_unaudited=include_unaudited
         )
         writer.writerow(
             [paper.title, paper.authors, paper.year, paper.filename]
+            + _screening_csv_cells(paper)
             + [
                 _column_export_text(
                     paper,

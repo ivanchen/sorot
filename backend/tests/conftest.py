@@ -11,6 +11,7 @@ from paper_audit.db import Base, get_db
 from paper_audit.main import app
 from paper_audit.models import User
 from paper_audit import pdf_storage
+from paper_audit.screening import blank_screening, normalize_screening
 
 TEST_PASSWORD = "test-password-123"
 
@@ -23,6 +24,16 @@ def pdf_dir(tmp_path, monkeypatch):
 @pytest.fixture(autouse=True)
 def _isolate_pdf_storage(pdf_dir):
     yield
+
+
+@pytest.fixture(autouse=True)
+def _no_live_screening_ai(monkeypatch):
+    """Upload tests must not call DeepSeek for screening metadata."""
+
+    def fake_suggest(paragraphs, project_description, existing=None, **kwargs):
+        return normalize_screening(existing) if existing else blank_screening()
+
+    monkeypatch.setattr("paper_audit.main.screening_extract.suggest_screening_or_blank", fake_suggest)
 
 
 @pytest.fixture

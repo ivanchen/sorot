@@ -25,9 +25,31 @@ class User(Base):
     username: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     project_description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    ai_prompts: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utc_now)
 
+    projects: Mapped[list["Project"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan", order_by="Project.created_at"
+    )
     papers: Mapped[list["Paper"]] = relationship(back_populates="user", cascade="all, delete-orphan")
+
+
+class Project(Base):
+    __tablename__ = "projects"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(255), nullable=False, default="Untitled project")
+    question: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, nullable=False, default=utc_now, onupdate=utc_now
+    )
+
+    user: Mapped[User] = relationship(back_populates="projects")
+    papers: Mapped[list["Paper"]] = relationship(
+        back_populates="project", cascade="all, delete-orphan", order_by="Paper.created_at"
+    )
 
 
 class Paper(Base):
@@ -35,14 +57,17 @@ class Paper(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
     filename: Mapped[str] = mapped_column(String(255), nullable=False)
     title: Mapped[str] = mapped_column(String(512), nullable=False, default="")
     authors: Mapped[str] = mapped_column(String(1024), nullable=False, default="")
     year: Mapped[str] = mapped_column(String(16), nullable=False, default="")
     column_summaries: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    screening: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utc_now)
 
     user: Mapped[User] = relationship(back_populates="papers")
+    project: Mapped[Project] = relationship(back_populates="papers")
     paragraphs: Mapped[list["Paragraph"]] = relationship(
         back_populates="paper", cascade="all, delete-orphan", order_by="Paragraph.position"
     )

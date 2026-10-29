@@ -13,11 +13,13 @@ export default function ClaimCard({
   reverifying,
 }) {
   const addonBadge =
-    claim.origin === "gap_review" ? <span className="badge b-inf">Suggested add-on</span> : null;
-  const bulkBadge =
-    claim.verdict_source === "bulk" ? (
-      <span className="badge b-inf">Bulk-accepted</span>
+    claim.origin === "gap_review" ? (
+      <span className="badge b-inf">Suggested add-on</span>
+    ) : claim.origin === "column_refresh" ? (
+      <span className="badge b-inf">New AI suggestion</span>
     ) : null;
+  const bulkBadge =
+    claim.verdict_source === "bulk" ? <span className="badge b-inf">Bulk-accepted</span> : null;
   let badge = null;
   let extra = null;
 
@@ -95,12 +97,18 @@ export default function ClaimCard({
   } else {
     badge = <span className="badge b-inf">Draft from your project</span>;
     extra = (
-      <textarea
-        aria-label="Edit draft"
-        value={claim.text}
-        onClick={(e) => e.stopPropagation()}
-        onChange={(e) => onDraftChange(claim.id, e.target.value)}
-      />
+      <>
+        <textarea
+          aria-label="Edit draft"
+          rows={10}
+          value={claim.text}
+          onClick={(e) => e.stopPropagation()}
+          onChange={(e) => onDraftChange(claim.id, e.target.value)}
+        />
+        {claim.rationale ? (
+          <div className="alert inf draft-rationale">{claim.rationale}</div>
+        ) : null}
+      </>
     );
   }
 

@@ -1,6 +1,7 @@
 """FastAPI app: JSON API under /api, static frontend at /."""
 
 from pathlib import Path
+from urllib.parse import unquote
 
 from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, PlainTextResponse, RedirectResponse, Response
@@ -22,21 +23,28 @@ from paper_audit.claims import (
     claim_from_extracted,
     preserve_ai_original_if_needed,
     reverify_claim,
+    sync_relevance_reason_from_so_what,
+    sync_so_what_from_relevance_reason,
 )
-from paper_audit.columns import merged_column_summaries
+from paper_audit.columns import merged_column_summaries, summaries_from_correct_claims
 from paper_audit import gap_review
 from paper_audit.auth import current_user, verify_password
 from paper_audit.config import settings
 from paper_audit.db import get_db
 from paper_audit.export import paper_markdown, review_csv, review_markdown
-from paper_audit.models import COLUMN_NAMES, VERDICTS, Claim, Paper, Paragraph, User
+from paper_audit.models import COLUMN_NAMES, VERDICTS, Claim, Paper, Paragraph, Project, User
 from paper_audit import pdf_storage
 from paper_audit.pdf import ParsedParagraph, PdfParseError, parse_pdf
+from paper_audit.project_prompt import blank_question, compose_project_prompt
+from paper_audit.projects import lock_question, normalize_question, update_question
+from paper_audit import column_extract, screening_extract
+from paper_audit.ai_prompts import PROMPT_IDS, prompts_catalog, system_prompt_for
+from paper_audit.screening import is_discarded, merge_screening_update, normalize_screening, screening_options
 
 FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 
-app = FastAPI(title="Paper Audit")
+app = FastAPI(title="Sorot")
 app.add_middleware(
     SessionMiddleware, secret_key=settings.session_secret, same_site="lax", max_age=14 * 24 * 3600
 )
@@ -50,8 +58,23 @@ class LoginRequest(BaseModel):
     password: str
 
 
-class ProjectRequest(BaseModel):
-    description: str
+class ProjectCreateRequest(BaseModel):
+    title: str = "Untitled project"
+
+
+class ProjectUpdateRequest(BaseModel):
+    title: str | None = None
+
+
+class QuestionUpdateRequest(BaseModel):
+    why: str | None = None
+    rq: str | None = None
+    plan: str | None = None
+    hyp: str | None = None
+    validation: str | None = None
+    falsify: str | None = None
+    amend: bool = False
+    reason: str = ""
 
 
 class ClaimUpdateRequest(BaseModel):
@@ -63,6 +86,27 @@ class ClaimUpdateRequest(BaseModel):
 
 class ColumnSummariesRequest(BaseModel):
     summaries: dict[str, str]
+
+
+class CompletenessReviewRequest(BaseModel):
+    summaries: dict[str, str] | None = None
+    add_suggestions: bool = True
+
+
+class AiPromptsUpdateRequest(BaseModel):
+    overrides: dict[str, str | None] = {}
+
+
+class PaperScreeningUpdateRequest(BaseModel):
+    venue: str | None = None
+    venue_other: str | None = None
+    venue_trusted: str | None = None
+    peer_reviewed: str | None = None
+    categories: list[str] | None = None
+    relevance: int | None = None
+    relevance_reason: str | None = None
+    decision: str | None = None
+    apply_venue_defaults: bool = False
 
 
 class BulkAcceptRequest(BaseModel):
@@ -129,6 +173,7 @@ def paper_summary(paper: Paper) -> dict:
             if claim.verdict == "correct" and claim.verdict_source != "bulk"
         ),
         "not_found_count": sum(1 for claim in paper.claims if claim.verification_status == "not_found"),
+        "screening": normalize_screening(paper.screening),
         "created_at": paper.created_at.isoformat(),
     }
 
@@ -145,13 +190,53 @@ def paper_detail(paper: Paper) -> dict:
     }
 
 
+def project_summary(project: Project) -> dict:
+    papers = project.papers
+    paper_count = len(papers)
+    audited_papers = 0
+    for paper in papers:
+        if is_discarded(paper.screening):
+            continue
+        if paper.claims and all(claim.verdict for claim in paper.claims):
+            audited_papers += 1
+    q = normalize_question(project.question)
+    return {
+        "id": project.id,
+        "title": project.title,
+        "question_locked": bool(q.get("locked_at")),
+        "paper_count": paper_count,
+        "papers_fully_audited": audited_papers,
+        "created_at": project.created_at.isoformat(),
+        "updated_at": project.updated_at.isoformat(),
+    }
+
+
+def project_detail(project: Project) -> dict:
+    q = normalize_question(project.question)
+    return {
+        **project_summary(project),
+        "question": q,
+    }
+
+
 # ---------- helpers ----------
 
 
-def owned_paper(db: Session, user: User, paper_id: int) -> Paper:
+def owned_project(db: Session, user: User, project_id: int) -> Project:
+    project = db.scalar(
+        select(Project)
+        .where(Project.id == project_id, Project.user_id == user.id)
+        .options(selectinload(Project.papers).selectinload(Paper.claims))
+    )
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+    return project
+
+
+def owned_paper(db: Session, user: User, project_id: int, paper_id: int) -> Paper:
     paper = db.scalar(
         select(Paper)
-        .where(Paper.id == paper_id, Paper.user_id == user.id)
+        .where(Paper.id == paper_id, Paper.project_id == project_id, Paper.user_id == user.id)
         .options(selectinload(Paper.paragraphs), selectinload(Paper.claims))
     )
     if paper is None:
@@ -159,11 +244,11 @@ def owned_paper(db: Session, user: User, paper_id: int) -> Paper:
     return paper
 
 
-def user_papers(db: Session, user: User) -> list[Paper]:
+def project_papers(db: Session, project: Project) -> list[Paper]:
     return list(
         db.scalars(
             select(Paper)
-            .where(Paper.user_id == user.id)
+            .where(Paper.project_id == project.id)
             .options(selectinload(Paper.paragraphs), selectinload(Paper.claims))
             .order_by(Paper.created_at, Paper.id)
         )
@@ -182,6 +267,7 @@ def apply_highlight_rects(paper: Paper, pdf_bytes: bytes) -> None:
 def save_paper(
     db: Session,
     user: User,
+    project: Project,
     filename: str,
     paragraphs: list[ParsedParagraph],
     extraction: extract.Extraction,
@@ -190,6 +276,7 @@ def save_paper(
     paragraph_texts = [paragraph.text for paragraph in paragraphs]
     paper = Paper(
         user_id=user.id,
+        project_id=project.id,
         filename=filename[:255],
         title=extraction.title[:512],
         authors=extraction.authors[:1024],
@@ -205,15 +292,27 @@ def save_paper(
     ]
     apply_quote_support(claims)
     paper.claims = claims
+    paper.screening = screening_extract.suggest_screening_or_blank(
+        paragraphs,
+        compose_project_prompt(project),
+        system_prompt=system_prompt_for(user.ai_prompts, "screening"),
+    )
+    sync_so_what_from_relevance_reason(paper)
     db.add(paper)
     db.commit()
-    paper = owned_paper(db, user, paper.id)
+    paper = owned_paper(db, user, project.id, paper.id)
     if pdf_bytes is not None:
         pdf_storage.save_pdf(paper.id, pdf_bytes)
         apply_highlight_rects(paper, pdf_bytes)
         db.commit()
-        paper = owned_paper(db, user, paper.id)
+        paper = owned_paper(db, user, project.id, paper.id)
     return paper
+
+
+def delete_project_papers(db: Session, project: Project) -> None:
+    for paper in list(project.papers):
+        pdf_storage.delete_pdf(paper.id)
+        db.delete(paper)
 
 
 # ---------- auth ----------
@@ -239,40 +338,147 @@ def me(user: User = Depends(current_user)) -> dict:
     return {"username": user.username}
 
 
-# ---------- project & status ----------
-
-
 @app.get("/api/status")
 def status(user: User = Depends(current_user)) -> dict:
     return {"llm_configured": extract.credentials_configured(), "model": settings.deepseek_model}
 
 
-@app.get("/api/project")
-def get_project(user: User = Depends(current_user)) -> dict:
-    return {"description": user.project_description}
+@app.get("/api/screening-options")
+def get_screening_options(user: User = Depends(current_user)) -> dict:
+    return screening_options()
 
 
-@app.put("/api/project")
-def update_project(
-    body: ProjectRequest, user: User = Depends(current_user), db: Session = Depends(get_db)
+@app.get("/api/ai-prompts")
+def get_ai_prompts(user: User = Depends(current_user)) -> dict:
+    return {"prompts": prompts_catalog(user.ai_prompts)}
+
+
+@app.put("/api/ai-prompts")
+def update_ai_prompts(
+    body: AiPromptsUpdateRequest, user: User = Depends(current_user), db: Session = Depends(get_db)
 ) -> dict:
-    user.project_description = body.description
+    stored = dict(user.ai_prompts) if isinstance(user.ai_prompts, dict) else {}
+    for key, value in body.overrides.items():
+        if key not in PROMPT_IDS:
+            continue
+        if value is None or (isinstance(value, str) and not value.strip()):
+            stored.pop(key, None)
+        elif isinstance(value, str):
+            stored[key] = value.strip()
+        else:
+            raise HTTPException(status_code=422, detail=f"Prompt {key} must be a string.")
+    user.ai_prompts = stored
     db.commit()
-    return {"description": user.project_description}
+    db.refresh(user)
+    return {"prompts": prompts_catalog(user.ai_prompts)}
 
 
-# ---------- papers ----------
+# ---------- projects ----------
 
 
-@app.get("/api/papers")
-def list_papers(user: User = Depends(current_user), db: Session = Depends(get_db)) -> list[dict]:
-    return [paper_summary(paper) for paper in user_papers(db, user)]
+@app.get("/api/projects")
+def list_projects(user: User = Depends(current_user), db: Session = Depends(get_db)) -> list[dict]:
+    projects = list(
+        db.scalars(
+            select(Project)
+            .where(Project.user_id == user.id)
+            .options(selectinload(Project.papers).selectinload(Paper.claims))
+            .order_by(Project.updated_at.desc(), Project.id.desc())
+        )
+    )
+    return [project_summary(project) for project in projects]
 
 
-@app.post("/api/papers")
-def upload_paper(
-    file: UploadFile = File(...), user: User = Depends(current_user), db: Session = Depends(get_db)
+@app.post("/api/projects")
+def create_project(
+    body: ProjectCreateRequest, user: User = Depends(current_user), db: Session = Depends(get_db)
 ) -> dict:
+    title = (body.title or "Untitled project").strip()[:255] or "Untitled project"
+    project = Project(user_id=user.id, title=title, question=blank_question())
+    db.add(project)
+    db.commit()
+    project = owned_project(db, user, project.id)
+    return project_detail(project)
+
+
+@app.get("/api/projects/{project_id}")
+def get_project(project_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)) -> dict:
+    return project_detail(owned_project(db, user, project_id))
+
+
+@app.put("/api/projects/{project_id}")
+def update_project_meta(
+    project_id: int,
+    body: ProjectUpdateRequest,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    project = owned_project(db, user, project_id)
+    if body.title is not None:
+        project.title = body.title.strip()[:255] or project.title
+    db.commit()
+    return project_detail(owned_project(db, user, project_id))
+
+
+@app.delete("/api/projects/{project_id}")
+def delete_project(project_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)) -> dict:
+    project = owned_project(db, user, project_id)
+    delete_project_papers(db, project)
+    db.delete(project)
+    db.commit()
+    return {"ok": True}
+
+
+@app.put("/api/projects/{project_id}/question")
+def put_project_question(
+    project_id: int,
+    body: QuestionUpdateRequest,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    project = owned_project(db, user, project_id)
+    update_question(
+        project,
+        why=body.why,
+        rq=body.rq,
+        plan=body.plan,
+        hyp=body.hyp,
+        validation=body.validation,
+        falsify=body.falsify,
+        amend=body.amend,
+        reason=body.reason,
+    )
+    db.commit()
+    return project_detail(owned_project(db, user, project_id))
+
+
+@app.post("/api/projects/{project_id}/question/lock")
+def post_lock_question(
+    project_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)
+) -> dict:
+    project = owned_project(db, user, project_id)
+    lock_question(project)
+    db.commit()
+    return project_detail(owned_project(db, user, project_id))
+
+
+# ---------- papers (nested) ----------
+
+
+@app.get("/api/projects/{project_id}/papers")
+def list_papers(project_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)) -> list[dict]:
+    project = owned_project(db, user, project_id)
+    return [paper_summary(paper) for paper in project_papers(db, project)]
+
+
+@app.post("/api/projects/{project_id}/papers")
+def upload_paper(
+    project_id: int,
+    file: UploadFile = File(...),
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    project = owned_project(db, user, project_id)
     pdf_bytes = file.file.read(MAX_UPLOAD_BYTES + 1)
     if len(pdf_bytes) > MAX_UPLOAD_BYTES:
         raise HTTPException(status_code=413, detail="PDF is larger than 50 MB")
@@ -280,46 +486,51 @@ def upload_paper(
         paragraphs = parse_pdf(pdf_bytes)
     except PdfParseError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
+    prompt = compose_project_prompt(project)
     try:
-        extraction = extract.run_extraction(paragraphs, user.project_description)
+        extraction = extract.run_extraction(
+            paragraphs, prompt, system_prompt=system_prompt_for(user.ai_prompts, "extraction")
+        )
     except extract.ExtractionError as error:
         raise HTTPException(status_code=502, detail=str(error)) from error
     return paper_detail(
-        save_paper(db, user, file.filename or "paper.pdf", paragraphs, extraction, pdf_bytes=pdf_bytes)
+        save_paper(db, user, project, file.filename or "paper.pdf", paragraphs, extraction, pdf_bytes=pdf_bytes)
     )
 
 
-@app.post("/api/papers/sample")
-def add_sample_paper(user: User = Depends(current_user), db: Session = Depends(get_db)) -> dict:
+@app.post("/api/projects/{project_id}/papers/sample")
+def add_sample_paper(
+    project_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)
+) -> dict:
+    project = owned_project(db, user, project_id)
     paper = save_paper(
-        db, user, sample.SAMPLE_FILENAME, sample.SAMPLE_PARAGRAPHS, sample.SAMPLE_EXTRACTION
+        db, user, project, sample.SAMPLE_FILENAME, sample.SAMPLE_PARAGRAPHS, sample.SAMPLE_EXTRACTION
     )
     return paper_detail(paper)
 
 
-@app.get("/api/papers/{paper_id}")
-def get_paper(paper_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)) -> dict:
-    paper = owned_paper(db, user, paper_id)
+@app.get("/api/projects/{project_id}/papers/{paper_id}")
+def get_paper(
+    project_id: int, paper_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)
+) -> dict:
+    paper = owned_paper(db, user, project_id, paper_id)
     if pdf_storage.has_pdf(paper.id):
         apply_highlight_rects(paper, pdf_storage.read_pdf(paper.id))
         db.commit()
-        paper = owned_paper(db, user, paper_id)
+        paper = owned_paper(db, user, project_id, paper_id)
     return paper_detail(paper)
 
 
-class CompletenessReviewRequest(BaseModel):
-    summaries: dict[str, str] | None = None
-    add_suggestions: bool = True
-
-
-@app.post("/api/papers/{paper_id}/completeness-review")
+@app.post("/api/projects/{project_id}/papers/{paper_id}/completeness-review")
 def completeness_review(
+    project_id: int,
     paper_id: int,
     body: CompletenessReviewRequest,
     user: User = Depends(current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    paper = owned_paper(db, user, paper_id)
+    project = owned_project(db, user, project_id)
+    paper = owned_paper(db, user, project_id, paper_id)
     summaries = dict(body.summaries) if body.summaries is not None else merged_column_summaries(paper)
     for column in COLUMN_NAMES:
         if not (summaries.get(column) or "").strip():
@@ -340,7 +551,11 @@ def completeness_review(
     ]
     try:
         review = gap_review.run_completeness_review(
-            paragraphs, user.project_description, paper, summaries
+            paragraphs,
+            compose_project_prompt(project),
+            paper,
+            summaries,
+            system_prompt=system_prompt_for(user.ai_prompts, "completeness_review"),
         )
     except extract.ExtractionError as error:
         raise HTTPException(status_code=502, detail=str(error)) from error
@@ -368,7 +583,7 @@ def completeness_review(
             added_ids.append(claim.id)
         db.commit()
 
-    paper = owned_paper(db, user, paper_id)
+    paper = owned_paper(db, user, project_id, paper_id)
     return {
         "review": review.model_dump(),
         "added_claim_ids": added_ids,
@@ -376,35 +591,86 @@ def completeness_review(
     }
 
 
-@app.put("/api/papers/{paper_id}/summaries")
+@app.post("/api/projects/{project_id}/papers/{paper_id}/screening/suggest")
+def suggest_paper_screening(
+    project_id: int,
+    paper_id: int,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    project = owned_project(db, user, project_id)
+    paper = owned_paper(db, user, project_id, paper_id)
+    paragraphs = [
+        ParsedParagraph(page_number=paragraph.page_number, text=paragraph.text)
+        for paragraph in paper.paragraphs
+    ]
+    if not paragraphs:
+        raise HTTPException(status_code=422, detail="This paper has no text to analyze.")
+    try:
+        suggestion = screening_extract.run_screening_suggestion(
+            paragraphs,
+            compose_project_prompt(project),
+            system_prompt=system_prompt_for(user.ai_prompts, "screening"),
+        )
+    except extract.ExtractionError as error:
+        raise HTTPException(status_code=502, detail=str(error)) from error
+    paper.screening = screening_extract.screening_from_ai(suggestion, paper.screening)
+    sync_so_what_from_relevance_reason(paper)
+    db.commit()
+    return paper_summary(owned_paper(db, user, project_id, paper_id))
+
+
+@app.patch("/api/projects/{project_id}/papers/{paper_id}/screening")
+def update_paper_screening(
+    project_id: int,
+    paper_id: int,
+    body: PaperScreeningUpdateRequest,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    paper = owned_paper(db, user, project_id, paper_id)
+    patch = body.model_dump(exclude_unset=True)
+    paper.screening = merge_screening_update(paper.screening, patch)
+    if "relevance_reason" in patch:
+        sync_so_what_from_relevance_reason(paper)
+    db.commit()
+    return paper_summary(owned_paper(db, user, project_id, paper_id))
+
+
+@app.put("/api/projects/{project_id}/papers/{paper_id}/summaries")
 def update_column_summaries(
+    project_id: int,
     paper_id: int,
     body: ColumnSummariesRequest,
     user: User = Depends(current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    paper = owned_paper(db, user, paper_id)
+    paper = owned_paper(db, user, project_id, paper_id)
     updated = dict(paper.column_summaries or {})
     for column in COLUMN_NAMES:
         if column in body.summaries:
             updated[column] = body.summaries[column]
     paper.column_summaries = updated
     db.commit()
-    return paper_detail(owned_paper(db, user, paper_id))
+    return paper_detail(owned_paper(db, user, project_id, paper_id))
 
 
-@app.delete("/api/papers/{paper_id}")
-def delete_paper(paper_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)) -> dict:
-    paper = owned_paper(db, user, paper_id)
+@app.delete("/api/projects/{project_id}/papers/{paper_id}")
+def delete_paper(
+    project_id: int, paper_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)
+) -> dict:
+    paper = owned_paper(db, user, project_id, paper_id)
     pdf_storage.delete_pdf(paper_id)
     db.delete(paper)
     db.commit()
     return {"ok": True}
 
 
-@app.get("/api/papers/{paper_id}/file")
-def get_paper_file(paper_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    owned_paper(db, user, paper_id)
+@app.get("/api/projects/{project_id}/papers/{paper_id}/file")
+def get_paper_file(
+    project_id: int, paper_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)
+):
+    owned_paper(db, user, project_id, paper_id)
     if not pdf_storage.has_pdf(paper_id):
         raise HTTPException(status_code=404, detail="No PDF stored for this paper")
     try:
@@ -414,14 +680,15 @@ def get_paper_file(paper_id: int, user: User = Depends(current_user), db: Sessio
     return Response(content=pdf_bytes, media_type="application/pdf")
 
 
-@app.post("/api/papers/{paper_id}/file")
+@app.post("/api/projects/{project_id}/papers/{paper_id}/file")
 def attach_paper_file(
+    project_id: int,
     paper_id: int,
     file: UploadFile = File(...),
     user: User = Depends(current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    paper = owned_paper(db, user, paper_id)
+    paper = owned_paper(db, user, project_id, paper_id)
     pdf_bytes = file.file.read(MAX_UPLOAD_BYTES + 1)
     if len(pdf_bytes) > MAX_UPLOAD_BYTES:
         raise HTTPException(status_code=413, detail="PDF is larger than 50 MB")
@@ -444,18 +711,110 @@ def attach_paper_file(
 
     pdf_storage.save_pdf(paper.id, pdf_bytes)
     db.commit()
-    return paper_detail(owned_paper(db, user, paper_id))
+    return paper_detail(owned_paper(db, user, project_id, paper_id))
 
 
-@app.put("/api/papers/{paper_id}/claims/{claim_id}")
+@app.post("/api/projects/{project_id}/papers/{paper_id}/columns/{column_name}/refresh-claims")
+def refresh_column_claims(
+    project_id: int,
+    paper_id: int,
+    column_name: str,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    column = unquote(column_name)
+    if column not in COLUMN_NAMES:
+        raise HTTPException(status_code=422, detail=f"column must be one of {COLUMN_NAMES}")
+    project = owned_project(db, user, project_id)
+    paper = owned_paper(db, user, project_id, paper_id)
+    paragraphs = [
+        ParsedParagraph(page_number=paragraph.page_number, text=paragraph.text)
+        for paragraph in paper.paragraphs
+    ]
+    if not paragraphs:
+        raise HTTPException(status_code=422, detail="This paper has no text to analyze.")
+    try:
+        refresh = column_extract.run_column_refresh(
+            paragraphs,
+            compose_project_prompt(project),
+            column,
+            list(paper.claims),
+            prompt_overrides=user.ai_prompts,
+        )
+    except extract.ExtractionError as error:
+        raise HTTPException(status_code=502, detail=str(error)) from error
+
+    column_claim_ids = {claim.id for claim in paper.claims if claim.column_name == column}
+    drop_ids = {
+        review.id
+        for review in refresh.reviews
+        if review.action == "drop" and review.id in column_claim_ids
+    }
+    for claim in list(paper.claims):
+        if claim.column_name != column or claim.verdict is not None:
+            continue
+        if claim.id in drop_ids:
+            paper.claims.remove(claim)
+            db.delete(claim)
+    db.flush()
+
+    def norm_text(text: str | None) -> str:
+        return (text or "").strip().lower()
+
+    kept_texts = {
+        norm_text(claim.text) for claim in paper.claims if claim.column_name == column
+    }
+    still_has_draft = any(
+        claim.column_name == column and claim.kind == "draft" for claim in paper.claims
+    )
+    to_add = list(refresh.claims)
+    if column == "So what" and still_has_draft:
+        to_add = [item for item in to_add if item.kind != "draft"]
+
+    paragraph_texts = [paragraph.text for paragraph in paper.paragraphs]
+    next_position = max((claim.position for claim in paper.claims), default=-1) + 1
+    pdf_bytes = pdf_storage.read_pdf(paper.id) if pdf_storage.has_pdf(paper.id) else None
+    add_offset = 0
+    for item in to_add:
+        if norm_text(item.text) in kept_texts:
+            continue
+        kept_texts.add(norm_text(item.text))
+        claim = claim_from_extracted(
+            item,
+            position=next_position + add_offset,
+            paragraph_texts=paragraph_texts,
+            origin="column_refresh",
+        )
+        add_offset += 1
+        paper.claims.append(claim)
+        db.flush()
+        if pdf_bytes:
+            reverify_claim(claim, paper, pdf_bytes)
+        else:
+            apply_quote_support([claim])
+    if column == "So what":
+        sync_so_what_from_relevance_reason(paper)
+        if not (normalize_screening(paper.screening).get("relevance_reason") or "").strip():
+            sync_relevance_reason_from_so_what(paper)
+    db.commit()
+    paper = owned_paper(db, user, project_id, paper_id)
+    if pdf_bytes:
+        apply_highlight_rects(paper, pdf_bytes)
+        db.commit()
+        paper = owned_paper(db, user, project_id, paper_id)
+    return paper_detail(paper)
+
+
+@app.put("/api/projects/{project_id}/papers/{paper_id}/claims/{claim_id}")
 def update_claim(
+    project_id: int,
     paper_id: int,
     claim_id: int,
     body: ClaimUpdateRequest,
     user: User = Depends(current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    paper = owned_paper(db, user, paper_id)
+    paper = owned_paper(db, user, project_id, paper_id)
     claim = next((claim for claim in paper.claims if claim.id == claim_id), None)
     if claim is None:
         raise HTTPException(status_code=404, detail="Claim not found")
@@ -469,6 +828,8 @@ def update_claim(
             raise HTTPException(status_code=422, detail="This claim type cannot be edited")
         preserve_ai_original_if_needed(claim, body.text, body.quote)
         claim.text = body.text
+        if claim.kind == "draft" and claim.column_name == "So what":
+            sync_relevance_reason_from_so_what(paper)
     if body.quote is not None:
         if claim.kind not in ("extract", "inference"):
             raise HTTPException(status_code=422, detail="Only extract or inference claims can have a quote")
@@ -484,12 +845,15 @@ def update_claim(
     return claim_to_dict(claim)
 
 
-# ---------- cross-paper audit queue & bulk accept ----------
+# ---------- project audit queue & bulk accept ----------
 
 
-@app.get("/api/audit/queue")
-def audit_queue(user: User = Depends(current_user), db: Session = Depends(get_db)) -> dict:
-    papers = user_papers(db, user)
+@app.get("/api/projects/{project_id}/audit/queue")
+def audit_queue(
+    project_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)
+) -> dict:
+    project = owned_project(db, user, project_id)
+    papers = [p for p in project_papers(db, project) if not is_discarded(p.screening)]
     items = [
         queue_item_dict(paper, claim, risk.score, risk.reasons)
         for paper, claim, risk in unaudited_claims(papers)
@@ -497,14 +861,22 @@ def audit_queue(user: User = Depends(current_user), db: Session = Depends(get_db
     return {"items": items, "count": len(items)}
 
 
-@app.get("/api/audit/progress")
-def audit_progress(user: User = Depends(current_user), db: Session = Depends(get_db)) -> dict:
-    return overall_progress(user_papers(db, user))
+@app.get("/api/projects/{project_id}/audit/progress")
+def audit_progress(
+    project_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)
+) -> dict:
+    project = owned_project(db, user, project_id)
+    papers = [p for p in project_papers(db, project) if not is_discarded(p.screening)]
+    return overall_progress(papers)
 
 
-@app.get("/api/audit/bulk-accept/preview")
-def bulk_accept_preview(user: User = Depends(current_user), db: Session = Depends(get_db)) -> dict:
-    candidates = low_risk_candidates(user_papers(db, user))
+@app.get("/api/projects/{project_id}/audit/bulk-accept/preview")
+def bulk_accept_preview(
+    project_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)
+) -> dict:
+    project = owned_project(db, user, project_id)
+    papers = [p for p in project_papers(db, project) if not is_discarded(p.screening)]
+    candidates = low_risk_candidates(papers)
     return {
         "criteria": {
             "kind": "extract",
@@ -514,21 +886,21 @@ def bulk_accept_preview(user: User = Depends(current_user), db: Session = Depend
             "verdict": None,
         },
         "count": len(candidates),
-        "claims": [
-            queue_item_dict(paper, claim, 0, ["low_risk"]) for paper, claim in candidates
-        ],
+        "claims": [queue_item_dict(paper, claim, 0, ["low_risk"]) for paper, claim in candidates],
     }
 
 
-@app.post("/api/audit/bulk-accept")
+@app.post("/api/projects/{project_id}/audit/bulk-accept")
 def bulk_accept(
+    project_id: int,
     body: BulkAcceptRequest,
     user: User = Depends(current_user),
     db: Session = Depends(get_db),
 ) -> dict:
     if not body.claim_ids:
         raise HTTPException(status_code=422, detail="claim_ids must not be empty")
-    papers = user_papers(db, user)
+    project = owned_project(db, user, project_id)
+    papers = [p for p in project_papers(db, project) if not is_discarded(p.screening)]
     by_id = {claim.id: (paper, claim) for paper in papers for claim in paper.claims}
     accepted: list[dict] = []
     skipped: list[dict] = []
@@ -537,7 +909,7 @@ def bulk_accept(
         if row is None:
             skipped.append({"id": claim_id, "reason": "not_found"})
             continue
-        paper, claim = row
+        _paper, claim = row
         if not is_low_risk_for_bulk(claim):
             skipped.append({"id": claim_id, "reason": "not_low_risk"})
             continue
@@ -545,26 +917,26 @@ def bulk_accept(
         claim.verdict_source = "bulk"
         accepted.append(claim_to_dict(claim))
     db.commit()
+    papers = [p for p in project_papers(db, owned_project(db, user, project_id)) if not is_discarded(p.screening)]
     return {
         "accepted_count": len(accepted),
         "skipped": skipped,
         "accepted": accepted,
-        "progress": overall_progress(user_papers(db, user)),
+        "progress": overall_progress(papers),
     }
 
 
-@app.post("/api/audit/bulk-accept/undo")
+@app.post("/api/projects/{project_id}/audit/bulk-accept/undo")
 def bulk_accept_undo(
+    project_id: int,
     body: BulkUndoRequest,
     user: User = Depends(current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    papers = user_papers(db, user)
+    project = owned_project(db, user, project_id)
+    papers = project_papers(db, project)
     bulk_claims = [
-        claim
-        for paper in papers
-        for claim in paper.claims
-        if claim.verdict_source == "bulk"
+        claim for paper in papers for claim in paper.claims if claim.verdict_source == "bulk"
     ]
     if body.claim_ids is not None:
         wanted = set(body.claim_ids)
@@ -575,18 +947,17 @@ def bulk_accept_undo(
         claim.verdict_source = None
         undone_ids.append(claim.id)
     db.commit()
+    papers = [p for p in project_papers(db, owned_project(db, user, project_id)) if not is_discarded(p.screening)]
     return {
         "undone_count": len(undone_ids),
         "undone_ids": undone_ids,
-        "progress": overall_progress(user_papers(db, user)),
+        "progress": overall_progress(papers),
     }
 
 
-# ---------- exports ----------
-
-
-@app.get("/api/papers/{paper_id}/export.md", response_class=PlainTextResponse)
+@app.get("/api/projects/{project_id}/papers/{paper_id}/export.md", response_class=PlainTextResponse)
 def export_paper(
+    project_id: int,
     paper_id: int,
     exclude_bulk: bool = False,
     include_unaudited: bool = False,
@@ -594,23 +965,26 @@ def export_paper(
     db: Session = Depends(get_db),
 ) -> str:
     return paper_markdown(
-        owned_paper(db, user, paper_id),
+        owned_paper(db, user, project_id, paper_id),
         exclude_bulk=exclude_bulk,
         include_unaudited=include_unaudited,
     )
 
 
-@app.get("/api/review.md", response_class=PlainTextResponse)
+@app.get("/api/projects/{project_id}/review.md", response_class=PlainTextResponse)
 def export_review_markdown(
+    project_id: int,
     exclude_bulk: bool = False,
     include_unaudited: bool = False,
     user: User = Depends(current_user),
     db: Session = Depends(get_db),
 ):
+    project = owned_project(db, user, project_id)
+    papers = project_papers(db, project)
     return PlainTextResponse(
         review_markdown(
-            user_papers(db, user),
-            user.project_description,
+            papers,
+            compose_project_prompt(project),
             exclude_bulk=exclude_bulk,
             include_unaudited=include_unaudited,
         ),
@@ -619,21 +993,52 @@ def export_review_markdown(
     )
 
 
-@app.get("/api/review.csv")
+@app.get("/api/projects/{project_id}/review.csv")
 def export_review_csv(
+    project_id: int,
     exclude_bulk: bool = False,
     include_unaudited: bool = False,
     user: User = Depends(current_user),
     db: Session = Depends(get_db),
 ):
+    project = owned_project(db, user, project_id)
+    papers = project_papers(db, project)
     return PlainTextResponse(
-        review_csv(
-            user_papers(db, user),
-            exclude_bulk=exclude_bulk,
-            include_unaudited=include_unaudited,
-        ),
+        review_csv(papers, exclude_bulk=exclude_bulk, include_unaudited=include_unaudited),
         media_type="text/csv",
         headers={"Content-Disposition": 'attachment; filename="literature-review.csv"'},
+    )
+
+
+@app.post("/api/projects/{project_id}/review/rewrite-from-audit", response_class=PlainTextResponse)
+def rewrite_review_from_audit(
+    project_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)
+):
+    project = owned_project(db, user, project_id)
+    papers = project_papers(db, project)
+    for paper in papers:
+        if is_discarded(paper.screening):
+            continue
+        paper.column_summaries = summaries_from_correct_claims(paper)
+    db.commit()
+    papers = project_papers(db, owned_project(db, user, project_id))
+    return PlainTextResponse(
+        review_markdown(papers, compose_project_prompt(project)),
+        media_type="text/plain; charset=utf-8",
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@app.get("/api/projects/{project_id}/review-preview", response_class=PlainTextResponse)
+def preview_review_markdown(
+    project_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)
+) -> str:
+    project = owned_project(db, user, project_id)
+    papers = project_papers(db, project)
+    return PlainTextResponse(
+        review_markdown(papers, compose_project_prompt(project)),
+        media_type="text/plain; charset=utf-8",
+        headers={"Cache-Control": "no-store"},
     )
 
 
@@ -650,15 +1055,28 @@ def _spa_index() -> FileResponse:
     return FileResponse(index)
 
 
+def _require_session(request: Request) -> None:
+    if request.session.get("user_id") is None:
+        raise HTTPException(status_code=401)
+
+
 @app.get("/", include_in_schema=False)
 def index(request: Request):
     if request.session.get("user_id") is None:
         return RedirectResponse("/login")
-    return _spa_index()
+    return RedirectResponse("/projects")
 
 
 @app.get("/login", include_in_schema=False)
 def login_page():
+    return _spa_index()
+
+
+@app.get("/projects", include_in_schema=False)
+@app.get("/projects/{_rest:path}", include_in_schema=False)
+def projects_spa(request: Request, _rest: str = ""):
+    if request.session.get("user_id") is None:
+        return RedirectResponse("/login")
     return _spa_index()
 
 
