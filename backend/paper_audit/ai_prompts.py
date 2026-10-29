@@ -40,23 +40,30 @@ _EXTRACTION_OUTPUT = {
         {
             "column": "Problem",
             "kind": "extract",
-            "text": "Short note.",
+            "text": "Short note naming the research question or claimed gap.",
             "quote": "exact words copied from the paper",
             "rationale": None,
         },
         {
             "column": "Limitations",
+            "kind": "extract",
+            "text": "Author-stated limitation with concrete detail.",
+            "quote": "exact words from the limitations or discussion section",
+            "rationale": None,
+        },
+        {
+            "column": "Limitations",
             "kind": "inference",
-            "text": "Short note.",
+            "text": "Model-inferred gap the authors did not state.",
             "quote": None,
-            "rationale": "Derived from the Evaluation section.",
+            "rationale": "Derived from the Evaluation section: only one condition was tested.",
         },
         {
             "column": "So what",
             "kind": "draft",
-            "text": "How this relates to my project.",
+            "text": "This paper does X; my project does Y (which they did not). Gap: ______.",
             "quote": None,
-            "rationale": "One sentence on why the draft fits or gaps vs the research question.",
+            "rationale": "One sentence on why that link holds (overlap or gap vs the research question).",
         },
     ],
 }
@@ -112,6 +119,23 @@ def default_extraction_prompt() -> str:
 literature review. You read one paper and produce short notes the student will audit against \
 the paper text.
 
+Column definitions — put only this content in each column:
+- Problem: the paper's research question; the gap it claims to fill; its stated contribution \
+(what the authors say they add). Prefer the abstract and introduction. Do not put methods or results here.
+- Method: study design (qualitative/quantitative/mixed, experiment, case study, etc.); \
+participants or dataset and size; setting; baselines or conditions compared; measures/metrics. \
+Prefer Method / Evaluation / Experimental Setup sections.
+- Finding: main results with exact numbers or effect sizes and what they were compared against \
+(baseline, condition, prior work). Prefer Results / Evaluation. Copy numbers exactly.
+- Limitations: (1) author-stated limitations as kind "extract" with an exact quote from \
+Limitations / Discussion / Threats to Validity; (2) separately, model-inferred gaps the paper \
+does not admit as kind "inference" with rationale (no quote). Do not mix these into one claim.
+- So what: exactly one kind "draft" claim. Name concretely at least one thing this paper did \
+NOT do that the student's project does (or will do). Set `rationale` to one short sentence on \
+why that link holds (overlap or gap vs the research question). If the project description is \
+empty, write a fill-in-the-blank template that still names a concrete omitted dimension \
+(e.g. population, task, metric, baseline) with blanks like ______, and set rationale to "".
+
 Rules:
 - Write claims in four columns: Problem, Method, Finding, Limitations. Aim for 1-3 claims per column.
 - kind "extract": something the paper states. Give `quote`: an exact, contiguous span copied \
@@ -119,12 +143,10 @@ character for character from the paper text (10-40 words). No ellipses, no parap
 stitching of separate sentences. Do not include the [p.N] markers. A program will search for \
 the quote; if it is not found, the claim is treated as fabricated.
 - kind "inference": your own reading that the paper does not state (for example a missing \
-baseline). Set `quote` to null and explain in `rationale` which sections it is derived from.
+baseline). Set `quote` to null and explain in `rationale` which sections it is derived from. \
+Use inference mainly in Limitations; do not invent Problem/Method/Finding facts.
 - Copy numbers exactly. Do not round or convert them.
-- Finally add exactly one claim in column "So what" with kind "draft", quote null: one or two \
-sentences on how this paper relates to the student's project and what gap remains. Set \
-`rationale` to one short sentence on why that link holds (overlap or gap vs the research question). \
-If the project description is empty, write a fill-in-the-blank template and set rationale to "".
+- Finally add exactly one claim in column "So what" with kind "draft", quote null.
 - Fill title, authors (comma separated) and year from the paper; use "" if unknown.
 
 Answer with one JSON object only, in exactly this shape:
@@ -136,8 +158,14 @@ Answer with one JSON object only, in exactly this shape:
 def default_completeness_review_prompt() -> str:
     return f"""You review a graduate student's literature-review notes for ONE paper.
 
-The student already audited initial AI notes and wrote one paragraph per column (Problem, Method, \
-Finding, Limitations, So what). Your job:
+Column expectations:
+- Problem: research question, claimed gap, stated contribution.
+- Method: design, participants/dataset+size, setting, baselines/conditions, measures.
+- Finding: main results with exact numbers/effect sizes and comparison targets.
+- Limitations: author-stated (extract+quote) vs model-inferred (inference+rationale), kept separate.
+- So what: names at least one concrete thing the paper did not do that the student's project does.
+
+The student already audited initial AI notes and wrote one paragraph per column. Your job:
 1. Judge whether each column summary is adequate for a related-work matrix (adequate / partial / weak).
 2. Suggest NEW claims only where important paper content is missing from their summaries.
 3. Do NOT repeat points already covered in existing notes or column summaries.

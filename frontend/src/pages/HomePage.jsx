@@ -3,6 +3,7 @@ import {api} from "../api/client.js";
 import AppShell from "../layouts/AppShell.jsx";
 import LibraryView from "../views/LibraryView.jsx";
 import AuditView from "../views/AuditView.jsx";
+import BulkAuditView from "../views/BulkAuditView.jsx";
 import SummaryView from "../views/SummaryView.jsx";
 
 export default function HomePage() {
@@ -80,7 +81,10 @@ export default function HomePage() {
       onNavigate={navigateSidebar}
       headerSubtitle={headerSubtitle}
     >
-      {view === "library" ? (
+      {view === "library" && libraryPage === "queue" ? (
+        <BulkAuditView onOpenPaper={openPaper} />
+      ) : null}
+      {view === "library" && libraryPage !== "queue" ? (
         <LibraryView
           key={libraryKey}
           page={libraryPage}

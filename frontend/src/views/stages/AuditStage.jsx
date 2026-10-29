@@ -6,6 +6,7 @@ import {
   projectPaperScreeningApi,
   projectPaperScreeningSuggestApi,
 } from "../../api/paths.js";
+import BulkAuditView from "../BulkAuditView.jsx";
 
 function isDiscarded(paper) {
   return (paper.screening?.decision || "") === "discard";
@@ -390,60 +391,73 @@ export default function AuditStage({projectId, project, papers, llmConfigured, o
             >
               Discard ({discardPapers.length})
             </button>
+            <button
+              type="button"
+              className={tab === "queue" ? "primary" : ""}
+              onClick={() => setTab("queue")}
+            >
+              Audit queue
+            </button>
           </div>
-          <p className="note screening-hint">
-            Venue, trust, peer review, and categories are filled by AI on upload. Relevance and “Relevance to your
-            question” use your locked Question (especially the research question). Confirm venue on the paper or DOI.
-            Decision stays yours.
-          </p>
-          {!options ? (
-            <p className="note">Loading screening options…</p>
-          ) : visible.length === 0 ? (
-            <div className="empty">
-              <b>
-                {tab === "discard"
-                  ? "No discarded papers"
-                  : tab === "audited"
-                    ? "No audited papers"
-                    : "No active papers"}
-              </b>
-              {tab === "discard"
-                ? "Set Decision to Discard to move a paper here."
-                : tab === "audited"
-                  ? "A paper moves here after every note has a verdict."
-                  : "Papers you are still auditing appear here."}
-            </div>
+          {tab === "queue" ? (
+            <BulkAuditView projectId={projectId} onPapersChange={onPapersChange} />
           ) : (
-            <div className="table-wrap screening-table-wrap">
-              <table className="screening-table">
-                <thead>
-                  <tr>
-                    {TABLE_COLUMNS.map((col) => (
-                      <SortableTh
-                        key={col.key}
-                        column={col}
-                        sortKey={sortKey}
-                        sortDir={sortDir}
-                        onSort={onSort}
-                      />
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {visible.map((paper) => (
-                    <ScreeningRow
-                      key={paper.id}
-                      projectId={projectId}
-                      paper={paper}
-                      options={options}
-                      llmConfigured={llmConfigured}
-                      onUpdated={onPaperUpdated}
-                      onDelete={() => deletePaper(paper.id)}
-                    />
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <>
+              <p className="note screening-hint">
+                Venue, trust, peer review, and categories are filled by AI on upload. Relevance and “Relevance to your
+                question” use your locked Question (especially the research question). Confirm venue on the paper or DOI.
+                Decision stays yours.
+              </p>
+              {!options ? (
+                <p className="note">Loading screening options…</p>
+              ) : visible.length === 0 ? (
+                <div className="empty">
+                  <b>
+                    {tab === "discard"
+                      ? "No discarded papers"
+                      : tab === "audited"
+                        ? "No audited papers"
+                        : "No active papers"}
+                  </b>
+                  {tab === "discard"
+                    ? "Set Decision to Discard to move a paper here."
+                    : tab === "audited"
+                      ? "A paper moves here after every note has a verdict."
+                      : "Papers you are still auditing appear here."}
+                </div>
+              ) : (
+                <div className="table-wrap screening-table-wrap">
+                  <table className="screening-table">
+                    <thead>
+                      <tr>
+                        {TABLE_COLUMNS.map((col) => (
+                          <SortableTh
+                            key={col.key}
+                            column={col}
+                            sortKey={sortKey}
+                            sortDir={sortDir}
+                            onSort={onSort}
+                          />
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {visible.map((paper) => (
+                        <ScreeningRow
+                          key={paper.id}
+                          projectId={projectId}
+                          paper={paper}
+                          options={options}
+                          llmConfigured={llmConfigured}
+                          onUpdated={onPaperUpdated}
+                          onDelete={() => deletePaper(paper.id)}
+                        />
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </>
           )}
         </>
       )}

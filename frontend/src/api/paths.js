@@ -58,3 +58,23 @@ export function projectReviewPreview(projectId) {
 export function projectReviewRewriteApi(projectId) {
   return `/api/projects/${projectId}/review/rewrite-from-audit`;
 }
+
+export function projectAuditQueueApi(projectId) {
+  return `/api/projects/${projectId}/audit/queue`;
+}
+
+export function projectAuditProgressApi(projectId) {
+  return `/api/projects/${projectId}/audit/progress`;
+}
+
+export function projectBulkAcceptPreviewApi(projectId) {
+  return `/api/projects/${projectId}/audit/bulk-accept/preview`;
+}
+
+export function projectBulkAcceptApi(projectId) {
+  return `/api/projects/${projectId}/audit/bulk-accept`;
+}
+
+export function projectBulkAcceptUndoApi(projectId) {
+  return `/api/projects/${projectId}/audit/bulk-accept/undo`;
+}
