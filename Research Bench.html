@@ -1,0 +1,683 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Research Bench</title>
+<link href="https://fonts.googleapis.com/css2?family=Spectral:ital,wght@0,400;0,600;1,400&family=Public+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#EDF0EE; --surface:#FAFBFA; --ink:#18212B; --muted:#5A6672; --line:#CAD2CF;
+  --ok:#0B6B5B; --ok-bg:#DDF0EB; --warn:#7A4F00; --warn-bg:#F7EBCF; --bad:#A8271F; --bad-bg:#F8DEDB;
+  --ai:#3A47A0; --ai-bg:#E5E8F8; --focus:#1F4FD8; --btn-ink:#FAFBFA;
+  color-scheme:light;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#12171C; --surface:#1A2128; --ink:#E6EBEF; --muted:#9AA6B1; --line:#303A43;
+    --ok:#5FD1B8; --ok-bg:#17332D; --warn:#E3B04B; --warn-bg:#3A2E12; --bad:#FF8F85; --bad-bg:#3C1B18;
+    --ai:#A9B4FF; --ai-bg:#222850; --focus:#8FB0FF; --btn-ink:#12171C;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#12171C; --surface:#1A2128; --ink:#E6EBEF; --muted:#9AA6B1; --line:#303A43;
+  --ok:#5FD1B8; --ok-bg:#17332D; --warn:#E3B04B; --warn-bg:#3A2E12; --bad:#FF8F85; --bad-bg:#3C1B18;
+  --ai:#A9B4FF; --ai-bg:#222850; --focus:#8FB0FF; --btn-ink:#12171C;
+  color-scheme:dark;
+}
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*,*::before,*::after{box-sizing:inherit}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 "Public Sans",system-ui,-apple-system,"Segoe UI",sans-serif}
+h1,h2,h3{font-family:Spectral,Georgia,"Times New Roman",serif;font-weight:600;margin:0}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+.top{display:flex;align-items:center;gap:14px;padding:12px 24px;border-bottom:1px solid var(--line);background:var(--surface);flex-wrap:wrap}
+.brand{font-family:Spectral,Georgia,serif;font-weight:600;font-size:19px;white-space:nowrap}
+.title-in{flex:1;min-width:180px;border:1px solid transparent;background:transparent;padding:6px 8px;border-radius:6px;font-family:Spectral,Georgia,serif;font-size:17px}
+.title-in:hover,.title-in:focus{border-color:var(--line);background:var(--bg)}
+.top .row{margin:0}
+
+.app{display:grid;grid-template-columns:276px minmax(0,1fr);min-height:calc(100vh - 58px)}
+.rail{padding:22px 16px 28px 24px;border-right:1px solid var(--line);background:var(--surface)}
+.rail-in{position:relative}
+.rail-in::before{content:"";position:absolute;left:14px;top:14px;bottom:14px;width:2px;background:var(--line)}
+.st{position:relative;display:flex;gap:12px;align-items:flex-start;width:100%;text-align:left;background:transparent;border:0;padding:9px 8px 9px 0;border-radius:8px;cursor:pointer}
+.st:hover .stn{text-decoration:underline}
+.node{position:relative;z-index:1;flex:none;width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:var(--surface);border:2px solid var(--line);font-size:13px;font-weight:600;color:var(--muted)}
+.node.gate{border-radius:6px}
+.node.done{background:var(--ok);border-color:var(--ok);color:var(--btn-ink)}
+.st.cur .node{border-color:var(--ink);color:var(--ink)}
+.st.cur .node.done{border-color:var(--ok);color:var(--btn-ink);box-shadow:0 0 0 3px var(--ok-bg)}
+.stx{display:flex;flex-direction:column;min-width:0;padding-top:2px}
+.stn{font-weight:600}
+.st.cur .stn{font-family:Spectral,Georgia,serif;font-size:17px;line-height:1.2}
+.sts{font-size:12.5px;color:var(--muted)}
+.legend{margin:18px 0 0;font-size:12.5px;color:var(--muted);display:flex;gap:14px;align-items:center}
+.legend i{display:inline-block;width:12px;height:12px;border:2px solid var(--muted);vertical-align:-2px;margin-right:5px}
+.legend i.c{border-radius:50%}.legend i.g{border-radius:3px}
+
+.main{padding:28px 36px 90px;max-width:900px;width:100%}
+.sh{margin-bottom:18px}
+.sh h2{font-size:32px;line-height:1.15;margin-bottom:6px}
+.lead{margin:0;color:var(--muted);max-width:62ch}
+.gate-banner{display:flex;gap:10px;align-items:flex-start;padding:10px 14px;border:1px solid var(--line);border-left-width:4px;border-radius:6px;background:var(--surface);margin:0 0 22px;font-size:14px}
+.gate-banner.pass{border-left-color:var(--ok);background:var(--ok-bg)}
+.gate-banner.wait{border-left-color:var(--warn)}
+.gate-banner b{white-space:nowrap}
+
+.lbl{display:block;font-weight:600;margin:16px 0 4px}
+.hint{display:block;font-weight:400;color:var(--muted);font-size:13.5px}
+textarea,input[type=text],input[type=number],select{width:100%;background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:8px 10px}
+textarea{resize:vertical;font-family:Spectral,Georgia,serif;font-size:16.5px;line-height:1.5}
+textarea:disabled,input:disabled{background:transparent;border-style:dashed;color:var(--ink);opacity:.85}
+select{width:auto;max-width:100%}
+.note{font-size:13.5px;color:var(--muted);margin:8px 0}
+.muted{color:var(--muted)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+
+.btn{border:1px solid var(--line);background:var(--surface);padding:7px 13px;border-radius:6px;cursor:pointer;font-weight:500}
+.btn:hover{border-color:var(--ink)}
+.btn.primary{background:var(--ink);color:var(--btn-ink);border-color:var(--ink)}
+.btn.ok{border-color:var(--ok);color:var(--ok)}
+.btn.bad{border-color:var(--bad);color:var(--bad)}
+.btn.fix{border-color:var(--warn);color:var(--warn)}
+.btn.small{padding:3px 9px;font-size:13px}
+.btn[disabled]{opacity:.45;cursor:not-allowed}
+
+.chip{display:inline-block;padding:1px 9px;border-radius:99px;font-size:12.5px;font-weight:600;border:1px solid transparent;white-space:nowrap}
+.chip.ai{background:var(--ai-bg);color:var(--ai)}
+.chip.ok{background:var(--ok-bg);color:var(--ok)}
+.chip.fix{background:var(--warn-bg);color:var(--warn)}
+.chip.bad{background:var(--bad-bg);color:var(--bad)}
+.chip.pend{background:transparent;border-color:var(--line);color:var(--muted)}
+.chip.me{background:transparent;border-color:var(--ink);color:var(--ink)}
+
+.ai{background:var(--ai-bg);border-left:3px solid var(--ai);border-radius:0 6px 6px 0;padding:8px 12px;margin:8px 0}
+.ai p,.human p{margin:2px 0 0}
+.human{border-left:3px solid var(--ok);padding:8px 12px;margin:8px 0;background:var(--surface);border-radius:0 6px 6px 0}
+.struck p{text-decoration:line-through;opacity:.7}
+.tag{display:block;font-size:12.5px;font-weight:600;color:var(--ai)}
+.human .tag{color:var(--ok)}
+blockquote.src{margin:8px 0;padding:8px 12px;border:1px dashed var(--line);border-radius:6px;font-family:Spectral,Georgia,serif;font-size:16px;background:var(--surface)}
+blockquote.src .tag{color:var(--muted);font-family:"Public Sans",sans-serif}
+
+.card{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:14px 16px;margin:10px 0}
+.card h3{font-size:19px;margin-bottom:2px}
+.card .meta{color:var(--muted);font-size:13.5px;margin:0 0 6px}
+.pt{border-top:1px solid var(--line);padding:12px 0}
+.pt:first-of-type{border-top:0}
+.pt-h{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.pt-h strong{font-family:Spectral,Georgia,serif;font-size:17px}
+.pg{display:inline-flex;align-items:center;gap:6px;font-size:13.5px;color:var(--muted)}
+.pg input{width:76px;padding:3px 7px}
+
+.split{display:grid;grid-template-columns:230px minmax(0,1fr);gap:20px}
+.plist button{display:block;width:100%;text-align:left;padding:8px 10px;margin-bottom:6px;border:1px solid var(--line);border-radius:6px;background:var(--surface);cursor:pointer}
+.plist button[aria-current="true"]{border-color:var(--ink);box-shadow:inset 3px 0 0 var(--ink)}
+.plist .t{display:block;font-weight:600;font-size:13.5px;margin-bottom:3px}
+
+.meter{margin:0 0 18px}
+.bar{display:flex;height:10px;border-radius:99px;overflow:hidden;background:var(--line);margin:6px 0}
+.bar i{display:block;height:100%;transition:width .3s}
+.bar .a{background:var(--ok)}.bar .b{background:var(--warn)}.bar .c{background:var(--bad)}
+.leg{display:flex;gap:16px;flex-wrap:wrap;font-size:13px;color:var(--muted)}
+
+.checks{list-style:none;margin:8px 0;padding:0}
+.checks li{display:flex;gap:8px;padding:6px 0;border-top:1px solid var(--line);font-size:14.5px}
+.checks li:first-child{border-top:0}
+.lvl{flex:none;font-weight:700;width:18px;text-align:center}
+.lvl.w{color:var(--warn)}.lvl.g{color:var(--ok)}
+
+.lockbar{margin:22px 0;padding:14px 16px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+.lockbar p{margin:0 0 10px}
+.okline{color:var(--ok);font-weight:600}
+.hist{margin:8px 0 0;padding-left:18px;font-size:13.5px;color:var(--muted)}
+
+.entry{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;padding:12px 0;border-top:1px solid var(--line)}
+.entry p{margin:0}
+.when{font-size:12.5px;color:var(--muted)}
+.empty{padding:26px;border:1px dashed var(--line);border-radius:8px;text-align:center;color:var(--muted)}
+.empty b{display:block;color:var(--ink);font-family:Spectral,Georgia,serif;font-size:19px;margin-bottom:4px}
+
+.claim{padding:12px 0;border-top:1px solid var(--line)}
+.claim p.tx{margin:0 0 6px;font-family:Spectral,Georgia,serif;font-size:16.5px}
+.flags{display:flex;gap:6px;flex-wrap:wrap;margin:4px 0}
+.exp{width:100%;font-family:"Public Sans",monospace;font-size:13.5px}
+
+.drawer{position:fixed;right:0;top:0;bottom:0;width:min(380px,100%);background:var(--surface);border-left:1px solid var(--line);padding:calc(18px + env(safe-area-inset-top,0px)) 18px calc(18px + env(safe-area-inset-bottom,0px));overflow:auto;z-index:20;box-shadow:-8px 0 24px rgba(0,0,0,.12)}
+.drawer h3{font-size:20px;margin-bottom:8px}
+.act{padding:8px 0;border-top:1px solid var(--line);font-size:14px}
+.act .who{margin-right:6px}
+
+#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(20px + env(safe-area-inset-bottom,0px));background:var(--ink);color:var(--btn-ink);padding:10px 16px;border-radius:8px;font-size:14px;max-width:min(520px,92vw);z-index:30;display:none}
+#toast.on{display:block}
+
+@media (max-width:860px){
+  .app{grid-template-columns:1fr}
+  .rail{border-right:0;border-bottom:1px solid var(--line);padding:12px 14px;overflow-x:auto}
+  .rail-in{display:flex;gap:6px;min-width:max-content}
+  .rail-in::before{display:none}
+  .st{width:auto;align-items:center;padding:6px 10px 6px 4px}
+  .sts,.legend{display:none}
+  .main{padding:22px 18px 90px}
+  .split{grid-template-columns:1fr}
+  .grid2{grid-template-columns:1fr}
+  .top{padding:10px 14px}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header class="top">
+  <span class="brand">Research Bench</span>
+  <input class="title-in" type="text" data-bind="title" aria-label="Project title" placeholder="Name your project" id="title-in">
+  <div class="row">
+    <button class="btn small" data-act="toggle-log">Decision log</button>
+    <button class="btn small" data-act="load-example">Load example</button>
+    <button class="btn small" data-act="reset" id="reset-btn">Reset</button>
+  </div>
+</header>
+<div class="app">
+  <nav class="rail" aria-label="Research stages">
+    <div class="rail-in" id="rail"></div>
+    <p class="legend"><span><i class="c"></i>work step</span><span><i class="g"></i>gate</span></p>
+  </nav>
+  <main class="main" id="main" tabindex="-1"></main>
+</div>
+<aside class="drawer" id="drawer" hidden aria-label="Decision log"></aside>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+/* ---------- state ---------- */
+const KEY = 'researchbench.v1';
+const blank = () => ({
+  title: '',
+  q: { rq:'', why:'', hyp:'', falsify:'', lockedAt:null, amend:[], challenges:[] },
+  papers: [],
+  plan: { design:'', measure:'', test:'', exclusion:'', limits:'', lockedAt:null, amend:[] },
+  log: [], conclusions: [], draft: '', claims: [], reviews: [], activity: []
+});
+function load(){ try{ const r = localStorage.getItem(KEY); if(r){ const o = JSON.parse(r); return Object.assign(blank(), o); } }catch(e){} return blank(); }
+function save(){ try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} }
+let S = load();
+const UI = { sel:null, logOpen:false, confirmReset:false, editing:{q:false,plan:false}, snap:{}, reason:{q:'',plan:''},
+  dl:{type:'decision',text:'',matches:'yes',expl:'',rechecked:false}, search:'', exportOpen:false };
+
+/* ---------- helpers ---------- */
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid = () => Math.random().toString(36).slice(2, 9);
+const fmt = t => new Date(t).toLocaleDateString(undefined, {month:'short', day:'numeric'});
+const fmtT = t => new Date(t).toLocaleString(undefined, {month:'short', day:'numeric', hour:'numeric', minute:'2-digit'});
+const short = (s, n) => s.length > n ? s.slice(0, n - 1) + '…' : s;
+function act(actor, text){ S.activity.unshift({ t: Date.now(), actor, text }); S.activity = S.activity.slice(0, 200); }
+let toastTimer;
+function say(msg){ const t = document.getElementById('toast'); t.textContent = msg; t.className = 'on'; clearTimeout(toastTimer); toastTimer = setTimeout(() => t.className = '', 4500); }
+const chip = (k, t) => `<span class="chip ${k}">${t}</span>`;
+function setPath(path, val){
+  const parts = path.split('.'); let o = parts[0] === 'ui' ? UI : S; const ps = parts[0] === 'ui' ? parts.slice(1) : parts;
+  ps.slice(0, -1).forEach(k => o = o[k]); o[ps[ps.length - 1]] = val;
+}
+const FIELDS = { q:['rq','why','hyp','falsify'], plan:['design','measure','test','exclusion','limits'] };
+const objOf = k => k === 'q' ? S.q : S.plan;
+
+/* ---------- derived state ---------- */
+const included = () => S.papers.filter(p => p.included !== false);
+const verifiedCount = () => included().filter(p => p.status === 'verified').length;
+const results = () => S.log.filter(e => e.type === 'result');
+const needsAttention = () => S.log.filter(e => e.type === 'result' && e.matches !== 'yes' && !e.rechecked).length;
+const CITE = /\(([A-Z][A-Za-z\-]+)(?: et al\.| (?:&|and) [A-Z][A-Za-z\-]+)?,? (\d{4})[a-z]?\)/g;
+function flagsOf(c){
+  const f = []; const link = c.link || '';
+  if(!link) f.push('No source linked');
+  if(/\d/.test(c.text.replace(CITE, '')) && !link.startsWith('r:')) f.push('Contains a number: link a result');
+  const re = new RegExp(CITE.source, 'g'); let m;
+  while((m = re.exec(c.text))){
+    const ok = S.papers.some(p => p.authors.toLowerCase().includes(m[1].toLowerCase()) && String(p.year) === m[2]);
+    if(!ok) f.push(`Citation not in library: ${m[1]} ${m[2]}`);
+  }
+  return f;
+}
+const openFlags = c => (c.override && c.override.trim()) ? [] : flagsOf(c);
+const gQ = () => !!S.q.lockedAt;
+const gAudit = () => included().length > 0 && included().every(p => p.status === 'verified');
+const gPlan = () => !!S.plan.lockedAt;
+const gInterp = () => S.conclusions.length > 0 && S.conclusions.every(c => c.link && (c.alt || '').trim());
+const gWrite = () => S.claims.length > 0 && S.claims.every(c => openFlags(c).length === 0);
+const flagTotal = () => S.claims.reduce((n, c) => n + openFlags(c).length, 0);
+
+const STAGES = [
+  { id:'question',  n:1, name:'Question',       gate:true,  passed:gQ,      status:() => gQ() ? 'Locked ' + fmt(S.q.lockedAt) : 'Not locked yet' },
+  { id:'literature',n:2, name:'Literature',     gate:false, status:() => S.papers.length + (S.papers.length === 1 ? ' paper' : ' papers') },
+  { id:'audit',     n:3, name:'Audit',          gate:true,  passed:gAudit,  status:() => `${verifiedCount()} of ${included().length} verified` },
+  { id:'plan',      n:4, name:'Design and plan',gate:true,  passed:gPlan,   status:() => gPlan() ? 'Locked ' + fmt(S.plan.lockedAt) : 'Not locked yet' },
+  { id:'log',       n:5, name:'Data and log',   gate:false, status:() => S.log.length + ' entries' + (needsAttention() ? ', ' + needsAttention() + ' need attention' : '') },
+  { id:'interpret', n:6, name:'Interpretation', gate:true,  passed:gInterp, status:() => S.conclusions.length ? `${S.conclusions.filter(c => c.link && (c.alt||'').trim()).length} of ${S.conclusions.length} supported` : 'No conclusions yet' },
+  { id:'writing',   n:7, name:'Writing',        gate:true,  passed:gWrite,  status:() => S.claims.length ? (flagTotal() ? flagTotal() + ' open flags' : 'No open flags') : 'Draft not checked' },
+  { id:'revision',  n:8, name:'Revision',       gate:false, status:() => S.reviews.length ? S.reviews.filter(r => r.status === 'open').length + ' open comments' : 'No reviews yet' }
+];
+
+/* ---------- shared view bits ---------- */
+const head = (t, lead) => `<header class="sh"><h2>${t}</h2><p class="lead">${lead}</p></header>`;
+const gateBanner = (passed, wait, pass) => `<div class="gate-banner ${passed ? 'pass' : 'wait'}"><b>${passed ? '✓ Gate passed' : 'Gate'}</b><span>${passed ? pass : wait}</span></div>`;
+const empty = (t, d, stage, label) => `<div class="empty"><b>${t}</b>${d}${stage ? `<div class="row" style="justify-content:center"><button class="btn primary" data-act="nav" data-stage="${stage}">${label}</button></div>` : ''}</div>`;
+function field(label, hint, path, val, dis, rows){
+  return `<label class="lbl" for="f-${path}">${label}${hint ? `<span class="hint">${hint}</span>` : ''}</label><textarea id="f-${path}" rows="${rows || 3}" data-bind="${path}" ${dis ? 'disabled' : ''}>${esc(val)}</textarea>`;
+}
+function lockPanel(key, obj, gateText){
+  const locked = !!obj.lockedAt, editing = UI.editing[key]; let h = '<div class="lockbar">';
+  if(!locked) h += `<p>${gateText}</p><button class="btn primary" data-act="lock" data-key="${key}">Lock this version</button>`;
+  else if(!editing) h += `<p class="okline">✓ Locked ${fmtT(obj.lockedAt)}, version ${obj.amend.length + 1}. Later changes are recorded as amendments.</p><button class="btn" data-act="amend" data-key="${key}">Amend…</button>`;
+  else h += `<label class="lbl" for="reason-${key}" style="margin-top:0">Why are you changing this?</label><textarea id="reason-${key}" rows="2" data-bind="ui.reason.${key}">${esc(UI.reason[key])}</textarea><div class="row"><button class="btn primary" data-act="amend-save" data-key="${key}">Save amendment</button><button class="btn" data-act="amend-cancel" data-key="${key}">Cancel</button></div>`;
+  if(obj.amend.length) h += `<ul class="hist">${obj.amend.map(a => `<li>${fmtT(a.t)}: ${esc(a.reason)} (changed ${a.changed.join(', ')})</li>`).join('')}</ul>`;
+  return h + '</div>';
+}
+
+/* ---------- stage 1: question ---------- */
+function vQuestion(){
+  const q = S.q, dis = !!q.lockedAt && !UI.editing.q;
+  const ch = q.challenges.map(c => `
+    <div class="ai"><span class="tag">AI challenge ${c.status === 'open' ? '' : '(' + c.status + ')'}</span><p>${esc(c.text)}</p>
+    ${c.status === 'open' ? `<div class="row"><button class="btn small ok" data-act="ch" data-id="${c.id}" data-s="addressed">I’ve addressed this</button><button class="btn small" data-act="ch" data-id="${c.id}" data-s="dismissed">Dismiss</button></div>` : `<div class="row"><button class="btn small" data-act="ch" data-id="${c.id}" data-s="open">Reopen</button></div>`}</div>`).join('');
+  return head('Question', 'You write the question, the hypothesis, and what would prove you wrong. AI only pushes back; it never rewrites them for you.')
+    + gateBanner(gQ(), 'Lock version 1 of your question and hypothesis. Locking is dated and cannot be changed quietly.', 'Your question is locked. Any later change is logged with a reason.')
+    + field('Research question', 'One question, phrased so a result could answer it.', 'q.rq', q.rq, dis, 3)
+    + field('Why it matters', 'Who is affected, and what is missing today.', 'q.why', q.why, dis, 3)
+    + field('Hypothesis', 'Say which direction you expect.', 'q.hyp', q.hyp, dis, 3)
+    + field('What result would show you’re wrong?', 'Decide this before you see any data.', 'q.falsify', q.falsify, dis, 2)
+    + `<div class="row"><button class="btn" data-act="q-stress">Stress-test with AI</button><span class="note" style="margin:0">Demo checks run in your browser. A model can replace them later; the review step stays the same.</span></div>`
+    + ch
+    + lockPanel('q', q, 'You need a question, a hypothesis, and a falsifier before locking.');
+}
+
+/* ---------- stage 2: literature ---------- */
+const DEMO = [
+  { title:'Demo paper A: Learner uptake after corrective feedback in adult classes', authors:'Demo, A.; Example, B.', year:2019,
+    excerpt:'We examined how adult learners respond to different types of corrective feedback. Twenty-four adult learners took part in a six-week classroom study. Results show that learners repaired errors more often after prompts than after recasts. However, the sample was small and drawn from a single institution, so the findings should be treated with caution.' },
+  { title:'Demo paper B: Comprehensibility versus accuracy in second-language speech', authors:'Sample, C.; Placeholder, D.', year:2021,
+    excerpt:'Listeners rated the comprehensibility of 60 speech samples from intermediate learners. Word order and lexical errors lowered comprehensibility more than article errors did, although articles were far more frequent. The study found that error frequency is a weak predictor of how much an error hurts understanding. A limitation is that all raters were native speakers of English.' },
+  { title:'Demo paper C: Reading dashboards, comparing chart types for decision tasks', authors:'Mock, E.; Stand-in, F.', year:2022,
+    excerpt:'We compared bar charts and scatterplots for a prioritization task with 40 participants in an online experiment. Participants chose the best option more accurately with scatterplots when two attributes conflicted. Chart type made little difference when the attributes agreed. Future work should test with non-expert users.' }
+];
+function vLiterature(){
+  const q = UI.search || S.q.rq;
+  const list = S.papers.map(p => `
+    <div class="card"><div class="row" style="margin:0;justify-content:space-between;align-items:flex-start">
+      <div><h3>${esc(p.title)}</h3><p class="meta">${esc(p.authors || 'Unknown authors')}, ${esc(p.year || 'n.d.')}${p.link ? ', ' + esc(p.link) : ''}</p></div>
+      <div>${p.source === 'ai' ? chip('ai', 'Found by AI') : chip('me', 'Added by you')}</div></div>
+      <div class="row" style="margin-bottom:0">
+        ${p.status === 'verified' ? chip('ok', '✓ Verified by you') : chip('pend', 'Not audited yet')}
+        <label class="pg"><input type="checkbox" data-coll="papers" data-id="${p.id}" data-field="included" ${p.included !== false ? 'checked' : ''}> Include in audit</label>
+        <button class="btn small" data-act="open-audit" data-id="${p.id}">Open audit</button>
+        <button class="btn small bad" data-act="rm-paper" data-id="${p.id}">Remove</button>
+      </div></div>`).join('');
+  return head('Literature', 'AI searches and groups. You add what it misses. Nothing counts as read until you audit it in the next stage.')
+    + `<label class="lbl" for="srch">Search topic<span class="hint">Starts from your research question.</span></label>
+       <textarea id="srch" rows="2" data-bind="ui.search">${esc(q)}</textarea>
+       <div class="row"><button class="btn primary" data-act="find-papers">Find related papers</button>
+       <span class="note" style="margin:0">Demo mode adds clearly labeled sample papers. A real search can replace this later.</span></div>
+       <h3 style="margin-top:26px;font-size:21px">Add a paper yourself</h3>
+       <div class="grid2"><div><label class="lbl" for="np-t">Title</label><input type="text" id="np-t"></div>
+       <div><label class="lbl" for="np-a">Authors</label><input type="text" id="np-a" placeholder="Surname, I.; Surname, I."></div>
+       <div><label class="lbl" for="np-y">Year</label><input type="number" id="np-y" min="1900" max="2100"></div>
+       <div><label class="lbl" for="np-l">DOI or link</label><input type="text" id="np-l"></div></div>
+       <label class="lbl" for="np-e">Abstract or key paragraphs<span class="hint">The audit stage checks AI summaries against this text.</span></label>
+       <textarea id="np-e" rows="4"></textarea>
+       <div class="row"><button class="btn" data-act="add-paper">Add paper</button></div>
+       <h3 style="margin-top:26px;font-size:21px">Your library</h3>`
+    + (S.papers.length ? list : empty('No papers yet', 'Search above or add one you already know.'));
+}
+
+/* ---------- stage 3: audit ---------- */
+function draftAudit(p){
+  const text = (p.excerpt || '').replace(/\s+/g, ' ').trim();
+  const s = (text.match(/[^.!?]+[.!?]+(\s|$)/g) || (text ? [text] : [])).map(x => x.trim());
+  const pick = (re, fb) => s.find(x => re.test(x)) || fb || '';
+  const defs = [
+    ['claim', 'Main claim', pick(/(show|found|find|suggest|indicate|conclude|propos|result)/i, s[0])],
+    ['method', 'Method and sample', pick(/(participants|learners|students|samples?|n\s*=|\b\d{2,}\b|survey|experiment|interview|dataset)/i)],
+    ['limits', 'Limitations', pick(/(limit|however|caution|future work|only|small)/i)]
+  ];
+  p.audit = defs.map(([key, label, sent]) => ({ key, label, draft: sent, aiOriginal: sent, quote: sent, page: '', status: 'pending', fix: '' }));
+}
+function trust(){
+  let ok = 0, fix = 0, bad = 0;
+  S.papers.forEach(p => (p.audit || []).forEach(pt => { if(pt.status === 'ok') ok++; else if(pt.status === 'fix') fix++; else if(pt.status === 'wrong') bad++; }));
+  const n = ok + fix + bad;
+  if(!n) return `<div class="meter"><b>How far to trust the AI drafts</b><p class="note" style="margin:2px 0 0">No points checked yet. Your checks build this score.</p></div>`;
+  const pc = x => Math.round(100 * x / n);
+  return `<div class="meter"><b>How far to trust the AI drafts</b>
+    <div class="bar" role="img" aria-label="${ok} matched, ${fix} corrected, ${bad} not in source"><i class="a" style="width:${pc(ok)}%"></i><i class="b" style="width:${pc(fix)}%"></i><i class="c" style="width:${pc(bad)}%"></i></div>
+    <div class="leg"><span>✓ ${ok} matched the source</span><span>✎ ${fix} corrected</span><span>✕ ${bad} not in source</span><span>${pc(ok)}% of ${n} checked points matched</span></div></div>`;
+}
+function ptHtml(p, pt, locked){
+  const st = pt.status;
+  const cm = { pending:chip('pend', 'Awaiting your check'), editing:chip('pend', 'You are correcting'), ok:chip('ok', '✓ Matches source'), fix:chip('fix', '✎ Corrected by you'), wrong:chip('bad', '✕ Not in source') };
+  let body = '';
+  const d = `data-id="${p.id}" data-key="${pt.key}"`;
+  if(st === 'editing'){
+    body = `<label class="lbl" for="fx-${pt.key}" style="margin-top:6px">Your version</label><textarea id="fx-${pt.key}" rows="3" data-point="${pt.key}" data-id="${p.id}" data-field="fix">${esc(pt.fix)}</textarea>
+      <div class="row"><button class="btn primary small" data-act="pt-save" ${d}>Save my version</button><button class="btn small" data-act="pt-reset" ${d}>Cancel</button></div>`;
+  } else {
+    if(st === 'fix') body += `<div class="human"><span class="tag">Your version</span><p>${esc(pt.draft)}</p></div><details><summary class="note">AI’s original draft</summary><p class="note">${esc(pt.aiOriginal || '(empty)')}</p></details>`;
+    else if(st === 'wrong') body += `<div class="ai struck"><span class="tag">AI draft, rejected</span><p>${esc(pt.aiOriginal || '(empty)')}</p></div>`;
+    else if(st === 'ok') body += `<div class="human"><span class="tag">Confirmed against the source</span><p>${esc(pt.draft)}</p></div>`;
+    else body += pt.quote ? `<div class="ai"><span class="tag">AI draft</span><p>${esc(pt.draft)}</p></div>` : `<div class="ai"><span class="tag">AI draft</span><p>The AI found nothing for this in the text you pasted.</p></div>`;
+    if(pt.quote) body += `<blockquote class="src"><span class="tag">Source text</span>${esc(pt.quote)}</blockquote>`;
+    if(!locked){
+      if(st === 'pending') body += `<div class="row">${pt.quote ? `<button class="btn ok small" data-act="pt-ok" ${d}>✓ Matches source</button>` : ''}<button class="btn fix small" data-act="pt-edit" ${d}>✎ ${pt.quote ? 'Correct it' : 'Write it yourself'}</button><button class="btn bad small" data-act="pt-wrong" ${d}>✕ ${pt.quote ? 'Not in source' : 'Not reported'}</button>
+        <label class="pg">Page <input type="text" data-point="${pt.key}" data-id="${p.id}" data-field="page" value="${esc(pt.page)}"></label></div>`;
+      else body += `<div class="row"><button class="btn small" data-act="pt-reset" ${d}>Re-check</button></div>`;
+    }
+  }
+  return `<section class="pt"><div class="pt-h"><strong>${pt.label}</strong>${cm[st]}</div>${body}</section>`;
+}
+function vAudit(){
+  const inc = included();
+  const top = head('Audit', 'For each paper, AI drafts three points. You compare each one with the source text and mark it matched, corrected, or rejected.')
+    + gateBanner(gAudit(), 'Every included paper must be marked verified by you.', 'All included papers are verified.') + trust();
+  if(!inc.length) return top + empty('Nothing to audit yet', 'Add papers in Literature first.', 'literature', 'Go to Literature');
+  if(!UI.sel || !inc.find(p => p.id === UI.sel)) UI.sel = inc[0].id;
+  const p = S.papers.find(x => x.id === UI.sel);
+  const list = inc.map(x => `<button data-act="sel-paper" data-id="${x.id}" aria-current="${x.id === UI.sel}"><span class="t">${esc(short(x.title, 70))}</span>${x.status === 'verified' ? chip('ok', '✓ Verified') : chip('pend', 'Not verified')}</button>`).join('');
+  let body = `<div class="card"><h3>${esc(p.title)}</h3><p class="meta">${esc(p.authors)}, ${esc(p.year || 'n.d.')}</p>`;
+  if(!p.audit){
+    body += `<label class="lbl" for="ex">Source text<span class="hint">Paste the abstract or the paragraphs you want audited.</span></label><textarea id="ex" rows="6" data-coll="papers" data-id="${p.id}" data-field="excerpt">${esc(p.excerpt)}</textarea>
+      <p class="note">Demo extraction picks sentences from the text you paste. A model would write the summary; the checking below works the same way.</p>
+      <div class="row"><button class="btn primary" data-act="draft-audit" data-id="${p.id}">Draft audit with AI</button></div></div>`;
+  } else {
+    const locked = p.status === 'verified';
+    body += p.audit.map(pt => ptHtml(p, pt, locked)).join('');
+    body += `<label class="lbl" for="why">Why this paper matters for your study<span class="hint">In your own words. Required before you can verify.</span></label>
+      <textarea id="why" rows="3" data-coll="papers" data-id="${p.id}" data-field="why" ${locked ? 'disabled' : ''}>${esc(p.why)}</textarea>
+      <div class="row">${locked ? `${chip('ok', '✓ Verified ' + fmtT(p.verifiedAt))}<button class="btn small" data-act="reopen" data-id="${p.id}">Reopen</button>` : `<button class="btn primary" data-act="verify" data-id="${p.id}">Mark paper verified</button>`}</div></div>`;
+  }
+  return top + `<div class="split"><div class="plist">${list}</div><div>${body}</div></div>`;
+}
+
+/* ---------- stage 4: plan ---------- */
+function planChecks(){
+  const pl = S.plan, c = [];
+  const W = t => c.push({ l:'w', t }), G = t => c.push({ l:'g', t });
+  const words = (S.q.hyp || '').toLowerCase().match(/[a-z]{6,}/g) || [];
+  const uniq = [...new Set(words)];
+  const hay = (pl.design + ' ' + pl.measure).toLowerCase();
+  const missing = uniq.filter(w => !hay.includes(w)).slice(0, 4);
+  if(!S.q.hyp.trim()) W('There is no hypothesis in the Question stage to check against.');
+  else if(uniq.length && missing.length > uniq.length / 2) W(`Your design and measure don’t mention key words from your hypothesis: ${missing.join(', ')}.`);
+  else G('Design and measure echo the terms in your hypothesis.');
+  if(!pl.measure.trim()) W('No outcome measure is written yet.'); else G('An outcome measure is written.');
+  if(!/(regression|t-test|anova|wilcoxon|chi|mixed|kappa|bayes|correlation|mann|fisher|permutation)/i.test(pl.test)) W('The analysis doesn’t name a test or model.'); else G('A test or model is named.');
+  if(!pl.exclusion.trim()) W('No exclusion rules. Decide them before you see data.'); else G('Exclusion rules are written.');
+  if(!/(sample|pilot|\bn\s*=|\b\d+\b|early evidence|small)/i.test(pl.limits)) W('No sample size or small-sample caveat in the limits.'); else G('Limits mention sample size or caution.');
+  if(!/(rater|ground truth|bias|validity|confound)/i.test(pl.limits + ' ' + pl.measure)) W('Nothing about how the correct answer or measure could be biased.'); else G('Bias or validity of the measure is addressed.');
+  return c;
+}
+function vPlan(){
+  const pl = S.plan, dis = !!pl.lockedAt && !UI.editing.plan;
+  return head('Design and plan', 'Write the analysis plan before any data exists. AI checks that the plan is consistent with your question; it does not choose your design.')
+    + gateBanner(gPlan(), 'Lock your analysis plan before collecting data.', 'Plan locked before data. That timestamp is your proof.')
+    + field('Design', 'Conditions, who takes part, order, platform.', 'plan.design', pl.design, dis, 3)
+    + field('Outcome measure', 'What you measure and how the correct answer is defined.', 'plan.measure', pl.measure, dis, 3)
+    + field('Analysis', 'The test or model, and any comparisons.', 'plan.test', pl.test, dis, 3)
+    + field('Exclusion rules', 'Which data you will drop, decided now.', 'plan.exclusion', pl.exclusion, dis, 2)
+    + field('Limits and caveats', 'Sample size, bias, what the results can’t show.', 'plan.limits', pl.limits, dis, 3)
+    + `<h3 style="margin-top:24px;font-size:21px">Consistency checks</h3><ul class="checks">${planChecks().map(x => `<li><span class="lvl ${x.l}">${x.l === 'w' ? '!' : '✓'}</span><span>${esc(x.t)}</span></li>`).join('')}</ul>
+       <p class="note">Checks refresh each time you open this stage or change something else.</p>`
+    + lockPanel('plan', pl, 'You need a design, a measure, and an analysis before locking.');
+}
+
+/* ---------- stage 5: log ---------- */
+const TYPES = { decision:'Decision', problem:'Problem', result:'Result', note:'Note' };
+function vLog(){
+  const d = UI.dl;
+  const att = needsAttention();
+  const entries = S.log.map(e => `
+    <div class="entry"><span class="chip me">${TYPES[e.type]}</span><div><p>${esc(e.text)}</p>
+    <span class="when">${fmtT(e.t)}</span>
+    ${e.type === 'result' ? `<div class="flags">${e.matches === 'yes' ? chip('ok', '✓ As hypothesized') : chip('fix', e.matches === 'no' ? 'Against hypothesis' : 'Unclear vs hypothesis')}
+      ${e.matches !== 'yes' ? `<label class="pg"><input type="checkbox" data-coll="log" data-id="${e.id}" data-field="rechecked" ${e.rechecked ? 'checked' : ''}> I rechecked the data and script</label>` : ''}</div>
+      ${e.matches !== 'yes' ? `<div class="human"><span class="tag">Your explanation</span><p>${esc(e.expl)}</p></div>` : ''}` : ''}
+    <div class="row" style="margin:4px 0 0"><button class="btn small bad" data-act="log-del" data-id="${e.id}">Delete</button></div></div></div>`).join('');
+  const mism = d.type === 'result' && d.matches !== 'yes';
+  return head('Data and log', 'Keep a dated record as you work. Surprising results are the most valuable ones, so the system won’t let them slide past unexplained.')
+    + (att ? `<div class="gate-banner wait"><b>Needs attention</b><span>${att} result${att > 1 ? 's' : ''} differ from the hypothesis and haven’t been rechecked.</span></div>` : '')
+    + `<div class="card"><label class="lbl" for="lg-type" style="margin-top:0">Entry type</label>
+      <select id="lg-type" data-bind="ui.dl.type">${Object.entries(TYPES).map(([k, v]) => `<option value="${k}" ${d.type === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
+      <label class="lbl" for="lg-text">What happened?</label><textarea id="lg-text" rows="3" data-bind="ui.dl.text">${esc(d.text)}</textarea>
+      ${d.type === 'result' ? `<label class="lbl" for="lg-m">Does this match your hypothesis?</label>
+        <select id="lg-m" data-bind="ui.dl.matches"><option value="yes" ${d.matches === 'yes' ? 'selected' : ''}>Yes</option><option value="no" ${d.matches === 'no' ? 'selected' : ''}>No, it goes against it</option><option value="unclear" ${d.matches === 'unclear' ? 'selected' : ''}>Unclear</option></select>` : ''}
+      ${mism ? `<label class="lbl" for="lg-x">Your explanation<span class="hint">Required. What did you expect, what happened, and why might that be? Write this yourself.</span></label><textarea id="lg-x" rows="3" data-bind="ui.dl.expl">${esc(d.expl)}</textarea>
+        <label class="pg" style="margin-top:8px"><input type="checkbox" data-bind="ui.dl.rechecked" ${d.rechecked ? 'checked' : ''}> I rechecked the data and script</label>` : ''}
+      <div class="row"><button class="btn primary" data-act="log-add">Add entry</button></div></div>`
+    + (S.log.length ? entries : empty('No entries yet', 'Record decisions, problems, and results as they happen.'));
+}
+
+/* ---------- stage 6: interpretation ---------- */
+const PROMPTS = ['Could order or fatigue effects explain this?', 'Could the ground-truth ratings be biased, for example by rater background or first language?', 'Would a different sample reverse the pattern?', 'Is the effect big enough to matter, or only visible in the numbers?', 'What would a skeptical reviewer ask first?'];
+function vInterpret(){
+  const res = results();
+  const opts = c => `<option value="">Choose a result…</option>` + res.map(r => `<option value="${r.id}" ${c.link === r.id ? 'selected' : ''}>${esc(short(r.text, 80))}</option>`).join('');
+  const list = S.conclusions.map(c => `
+    <div class="card"><label class="lbl" style="margin-top:0" for="c-${c.id}">Conclusion</label>
+      <textarea id="c-${c.id}" rows="2" data-coll="conclusions" data-id="${c.id}" data-field="text">${esc(c.text)}</textarea>
+      <label class="lbl" for="l-${c.id}">Supported by</label>
+      <select id="l-${c.id}" data-coll="conclusions" data-id="${c.id}" data-field="link">${opts(c)}</select>
+      <label class="lbl" for="a-${c.id}">Alternative explanations you considered<span class="hint">Your own words. AI can only ask questions here.</span></label>
+      <textarea id="a-${c.id}" rows="3" data-coll="conclusions" data-id="${c.id}" data-field="alt">${esc(c.alt)}</textarea>
+      <details><summary class="note">Questions from AI to answer</summary><div class="ai"><span class="tag">AI questions</span>${PROMPTS.map(p => `<p>${esc(p)}</p>`).join('')}</div></details>
+      <div class="row">${c.link && (c.alt || '').trim() ? chip('ok', '✓ Linked and challenged') : chip('pend', 'Needs a result and alternatives')}<button class="btn small bad" data-act="concl-del" data-id="${c.id}">Delete</button></div></div>`).join('');
+  return head('Interpretation', 'You decide what the results mean. Every conclusion needs a result behind it and at least one alternative you took seriously.')
+    + gateBanner(gInterp(), 'Add conclusions, link each to a logged result, and write the alternatives you considered.', 'Every conclusion is supported and challenged.')
+    + (res.length ? '' : `<div class="gate-banner wait"><b>No results logged</b><span>Conclusions link to entries of type Result in Data and log.</span></div>`)
+    + `<div class="row"><button class="btn primary" data-act="concl-add">Add conclusion</button></div>`
+    + (S.conclusions.length ? list : empty('No conclusions yet', 'Start with the one you are most sure of.'));
+}
+
+/* ---------- stage 7: writing ---------- */
+function vWriting(){
+  const opts = c => `<option value="">Choose a source…</option><option value="own" ${c.link === 'own' ? 'selected' : ''}>My own argument</option>`
+    + included().map(p => `<option value="p:${p.id}" ${c.link === 'p:' + p.id ? 'selected' : ''}>Paper: ${esc(short(p.title, 60))}</option>`).join('')
+    + results().map(r => `<option value="r:${r.id}" ${c.link === 'r:' + r.id ? 'selected' : ''}>Result: ${esc(short(r.text, 60))}</option>`).join('');
+  const rows = S.claims.map(c => {
+    const fl = flagsOf(c), over = c.override && c.override.trim();
+    return `<div class="claim"><p class="tx">${esc(c.text)}</p>
+      <div class="row" style="margin:0"><select data-coll="claims" data-id="${c.id}" data-field="link" aria-label="Source for this claim">${opts(c)}</select></div>
+      <div class="flags">${fl.length ? (over ? fl.map(f => chip('fix', esc(f) + ' (overridden)')).join('') : fl.map(f => chip('bad', '! ' + esc(f))).join('')) : chip('ok', '✓ Clear')}</div>
+      ${fl.length ? `<input type="text" data-coll="claims" data-id="${c.id}" data-field="override" value="${esc(c.override || '')}" placeholder="Or explain why this is fine" aria-label="Reason to override flags">` : ''}</div>`;
+  }).join('');
+  let exp = '';
+  if(gWrite()){
+    const refs = included().map(p => `${p.authors} (${p.year || 'n.d.'}). ${p.title}.`).join('\n');
+    exp = `<h3 style="margin-top:24px;font-size:21px">Export-ready text</h3><textarea class="exp" id="export" rows="12" readonly>${esc(S.draft + '\n\nReferences\n' + refs)}</textarea><div class="row"><button class="btn" data-act="select-export">Select all text</button></div>`;
+  }
+  return head('Writing', 'You write the argument. The claim ledger ties every claim to a paper or a result and blocks export while anything is unsupported.')
+    + gateBanner(gWrite(), 'Check your draft, then link or explain every flagged claim.', 'No open flags. Export is unlocked.')
+    + `<label class="lbl" for="draft" style="margin-top:0">Draft<span class="hint">Paste a section. Cite as (Author, 2020) so citations can be checked against your library.</span></label>
+       <textarea id="draft" rows="9" data-bind="draft">${esc(S.draft)}</textarea>
+       <div class="row"><button class="btn primary" data-act="check-draft">Check draft</button></div>`
+    + (S.claims.length ? `<h3 style="margin-top:24px;font-size:21px">Claim ledger</h3>${rows}` : empty('No claims checked yet', 'Paste a draft and choose Check draft.'))
+    + exp;
+}
+
+/* ---------- stage 8: revision ---------- */
+function vRevision(){
+  const list = S.reviews.map(r => `<div class="card"><label class="lbl" style="margin-top:0" for="rc-${r.id}">Reviewer comment</label>
+    <textarea id="rc-${r.id}" rows="2" data-coll="reviews" data-id="${r.id}" data-field="text">${esc(r.text)}</textarea>
+    <label class="lbl" for="rr-${r.id}">Your response</label>
+    <textarea id="rr-${r.id}" rows="3" data-coll="reviews" data-id="${r.id}" data-field="resp">${esc(r.resp)}</textarea>
+    <div class="row"><select data-coll="reviews" data-id="${r.id}" data-field="status" aria-label="Status"><option value="open" ${r.status === 'open' ? 'selected' : ''}>Open</option><option value="addressed" ${r.status === 'addressed' ? 'selected' : ''}>Addressed in the paper</option><option value="rebutted" ${r.status === 'rebutted' ? 'selected' : ''}>Respectfully disagree</option></select>
+    <button class="btn small bad" data-act="rev-del" data-id="${r.id}">Delete</button></div></div>`).join('');
+  return head('Revision', 'Paste each reviewer comment, write how you respond, and track what is still open. You decide every response.')
+    + `<div class="row"><button class="btn primary" data-act="rev-add">Add comment</button></div>`
+    + (S.reviews.length ? list : empty('No reviewer comments yet', 'Add them here when reviews arrive.'));
+}
+
+/* ---------- render ---------- */
+const VIEWS = { question:vQuestion, literature:vLiterature, audit:vAudit, plan:vPlan, log:vLog, interpret:vInterpret, writing:vWriting, revision:vRevision };
+const cur = () => { const h = location.hash.slice(1); return VIEWS[h] ? h : 'question'; };
+function render(){
+  const y = window.scrollY, id = cur();
+  document.getElementById('rail').innerHTML = STAGES.map(s => {
+    const passed = s.gate && s.passed();
+    return `<button class="st ${id === s.id ? 'cur' : ''}" data-act="nav" data-stage="${s.id}" aria-current="${id === s.id ? 'step' : 'false'}"><span class="node ${s.gate ? 'gate' : ''} ${passed ? 'done' : ''}">${passed ? '✓' : s.n}</span><span class="stx"><span class="stn">${s.gate ? '<span class="sr">Gate: </span>' : ''}${s.name}</span><span class="sts">${esc(s.status())}</span></span></button>`;
+  }).join('');
+  document.getElementById('main').innerHTML = VIEWS[id]();
+  const ti = document.getElementById('title-in'); if(document.activeElement !== ti) ti.value = S.title;
+  document.getElementById('reset-btn').textContent = UI.confirmReset ? 'Click again to erase all' : 'Reset';
+  const dr = document.getElementById('drawer'); dr.hidden = !UI.logOpen;
+  if(UI.logOpen) dr.innerHTML = `<div class="row" style="justify-content:space-between;margin-top:0"><h3>Decision log</h3><button class="btn small" data-act="toggle-log">Close</button></div><p class="note">Every change by you or the AI, newest first.</p>`
+    + (S.activity.length ? S.activity.map(a => `<div class="act"><span class="who">${a.actor === 'ai' ? chip('ai', 'AI') : chip('me', 'You')}</span>${esc(a.text)}<div class="when">${fmtT(a.t)}</div></div>`).join('') : '<div class="empty">Nothing yet.</div>');
+  document.title = (S.title ? S.title + ' - ' : '') + 'Research Bench';
+  window.scrollTo(0, y);
+}
+
+/* ---------- actions ---------- */
+function stressTest(){
+  const q = S.q, out = [];
+  if(q.rq.trim().length < 40) out.push('This question is quite short. Could someone design a study from it, or does it need the population and the comparison spelled out?');
+  if(q.rq.trim() && !q.rq.includes('?')) out.push('This doesn’t read as a question. Rephrase it so a result could answer it directly.');
+  if((q.rq.match(/\band\b/gi) || []).length >= 2) out.push('The question may bundle several questions with “and”. Which one would you answer if you could only answer one?');
+  if(q.hyp.trim() && !/(more|less|higher|lower|better|worse|increase|decrease|faster|slower|than|same|differ)/i.test(q.hyp)) out.push('Your hypothesis doesn’t say which direction you expect. What would you predict, and by roughly how much?');
+  if(!q.hyp.trim()) out.push('There’s no hypothesis yet. A hypothesis is what lets you be wrong.');
+  if(!q.falsify.trim()) out.push('You haven’t said what result would show you’re wrong. Without it, any result can look like support.');
+  out.push('Which assumption behind this question would you least like to be wrong about?');
+  const old = Object.fromEntries(q.challenges.map(c => [c.text, c.status]));
+  q.challenges = out.map(t => ({ id: uid(), text: t, status: old[t] || 'open' }));
+  act('ai', `Stress-tested the question and raised ${out.length} challenges`);
+}
+function lockKey(key){
+  const o = objOf(key);
+  const need = key === 'q' ? { rq:'research question', hyp:'hypothesis', falsify:'falsifier' } : { design:'design', measure:'outcome measure', test:'analysis' };
+  const miss = Object.entries(need).filter(([k]) => !o[k].trim()).map(([, v]) => v);
+  if(miss.length) return say('Before locking, fill in: ' + miss.join(', ') + '.');
+  o.lockedAt = Date.now(); act('human', `Locked the ${key === 'q' ? 'question and hypothesis' : 'analysis plan'} (version 1)`); say('Locked.');
+}
+function amend(key){ const o = objOf(key); UI.editing[key] = true; UI.reason[key] = ''; UI.snap[key] = Object.fromEntries(FIELDS[key].map(f => [f, o[f]])); }
+function amendSave(key){
+  const o = objOf(key), snap = UI.snap[key];
+  const changed = FIELDS[key].filter(f => o[f] !== snap[f]);
+  if(!UI.reason[key].trim()) return say('Write why you are changing this.');
+  if(!changed.length) return say('Nothing has changed yet. Edit a field or cancel.');
+  o.amend.push({ t: Date.now(), reason: UI.reason[key].trim(), changed, before: snap });
+  UI.editing[key] = false; act('human', `Amended the ${key === 'q' ? 'question' : 'plan'} (${changed.join(', ')}): ${UI.reason[key].trim()}`); say('Amendment recorded.');
+}
+function amendCancel(key){ const o = objOf(key); FIELDS[key].forEach(f => o[f] = UI.snap[key][f]); UI.editing[key] = false; }
+const paperOf = id => S.papers.find(p => p.id === id);
+const pointOf = (id, key) => paperOf(id).audit.find(x => x.key === key);
+function addPaper(){
+  const g = i => document.getElementById(i).value.trim();
+  if(!g('np-t')) return say('Add at least a title.');
+  S.papers.push({ id: uid(), title: g('np-t'), authors: g('np-a'), year: g('np-y'), link: g('np-l'), excerpt: g('np-e'), source: 'me', status: 'unverified', included: true, audit: null, why: '' });
+  act('human', 'Added paper: ' + g('np-t')); say('Paper added.');
+}
+function findPapers(){
+  const next = DEMO.filter(d => !S.papers.some(p => p.title === d.title)).slice(0, 2);
+  if(!next.length) return say('All demo papers are already in your library.');
+  next.forEach(d => S.papers.push({ id: uid(), ...d, link: '', source: 'ai', status: 'unverified', included: true, audit: null, why: '' }));
+  act('ai', `Suggested ${next.length} papers for: ${short(UI.search || S.q.rq || 'your topic', 60)}`); say(next.length + ' demo papers added. Replace these with real search later.');
+}
+function verifyPaper(id){
+  const p = paperOf(id);
+  if(p.audit.some(pt => pt.status === 'pending' || pt.status === 'editing')) return say('Check every point first.');
+  if(!p.why.trim()) return say('Write why this paper matters for your study.');
+  p.status = 'verified'; p.verifiedAt = Date.now(); act('human', 'Verified paper: ' + short(p.title, 60)); say('Paper verified.');
+}
+function checkDraft(){
+  const prev = Object.fromEntries(S.claims.map(c => [c.text, c]));
+  const t = S.draft.replace(/\s+/g, ' ').trim();
+  const s = (t.match(/[^.!?]+[.!?]+(\s|$)/g) || (t ? [t] : [])).map(x => x.trim()).filter(x => x.length > 12);
+  if(!s.length) return say('Paste some text first.');
+  S.claims = s.map(x => prev[x] || { id: uid(), text: x, link: '', override: '' });
+  act('ai', `Extracted ${S.claims.length} claims from the draft`);
+  say(flagTotal() ? flagTotal() + ' flags to resolve.' : 'No flags.');
+}
+function addLog(){
+  const d = UI.dl;
+  if(!d.text.trim()) return say('Write what happened.');
+  if(d.type === 'result' && d.matches !== 'yes' && !d.expl.trim()) return say('This result goes against your hypothesis. Write your own explanation first.');
+  S.log.unshift({ id: uid(), t: Date.now(), type: d.type, text: d.text.trim(), matches: d.type === 'result' ? d.matches : null, expl: d.expl.trim(), rechecked: d.rechecked });
+  act('human', `Logged a ${d.type}: ${short(d.text.trim(), 70)}`);
+  UI.dl = { type: d.type, text: '', matches: 'yes', expl: '', rechecked: false }; say('Entry added.');
+}
+function loadExample(){
+  S = blank();
+  S.title = 'What should I fix next? Priority map vs frequency bars';
+  S.q.rq = 'Do adult ESL learners (B1) pick the right mistake to fix next more accurately with a priority map, which shows frequency and impact on understanding, than with a bar chart that ranks mistakes only by frequency?';
+  S.q.why = 'Teachers and AI tools give learners many corrections, learners can’t fix everything at once, and the most frequent mistake is not always the one that hurts understanding most.';
+  S.q.hyp = 'When the most frequent mistake is not the most harmful, accuracy is higher with the priority map than with the bar chart. When frequency and impact agree, accuracy is about the same.';
+  S.q.falsify = 'If accuracy with the priority map is equal to or lower than with the bar chart in the conflicting scenarios, the hypothesis is not supported.';
+  S.plan.design = 'Within-subjects, counterbalanced order. Chart (frequency bars, priority map) by scenario (aligned, conflicting). Online study, with a pilot of 3 to 5 people first.';
+  S.plan.measure = 'Accuracy: did the participant pick the mistake that two ESL teachers rated highest in impact on understanding, with frequency breaking ties?';
+  S.plan.test = 'Mixed-effects logistic regression on correct or incorrect with participant as a random effect, plus paired comparisons per scenario.';
+  S.plan.exclusion = 'Exclude unfinished sessions. Decided before seeing any data.';
+  S.plan.limits = '10 to 15 learners from one company, so results are early evidence, not proof. The correct answer depends on two teachers’ ratings, so report their agreement and possible rater bias.';
+  act('human', 'Loaded the example project'); UI.sel = null;
+}
+
+function handle(a, el){
+  const d = el.dataset;
+  switch(a){
+    case 'nav': location.hash = d.stage; window.scrollTo(0, 0); return;
+    case 'toggle-log': UI.logOpen = !UI.logOpen; break;
+    case 'load-example': loadExample(); say('Example loaded. Lock the question when you are ready.'); location.hash = 'question'; break;
+    case 'reset':
+      if(!UI.confirmReset){ UI.confirmReset = true; setTimeout(() => { UI.confirmReset = false; render(); }, 4000); break; }
+      S = blank(); UI.confirmReset = false; UI.sel = null; say('Project erased.'); break;
+    case 'q-stress': stressTest(); break;
+    case 'ch': { const c = S.q.challenges.find(x => x.id === d.id); c.status = d.s; act('human', `Marked an AI challenge as ${d.s}`); break; }
+    case 'lock': lockKey(d.key); break;
+    case 'amend': amend(d.key); break;
+    case 'amend-save': amendSave(d.key); break;
+    case 'amend-cancel': amendCancel(d.key); break;
+    case 'find-papers': findPapers(); break;
+    case 'add-paper': addPaper(); break;
+    case 'rm-paper': { const p = paperOf(d.id); S.papers = S.papers.filter(x => x.id !== d.id); act('human', 'Removed paper: ' + short(p.title, 60)); break; }
+    case 'open-audit': UI.sel = d.id; location.hash = 'audit'; return;
+    case 'sel-paper': UI.sel = d.id; break;
+    case 'draft-audit': { const p = paperOf(d.id); if(!(p.excerpt || '').trim()) return say('Paste the source text first.'); draftAudit(p); act('ai', 'Drafted an audit for: ' + short(p.title, 60)); break; }
+    case 'pt-ok': { const pt = pointOf(d.id, d.key); pt.status = 'ok'; act('human', `Confirmed “${pt.label}” against the source`); break; }
+    case 'pt-edit': { const pt = pointOf(d.id, d.key); pt.fix = pt.fix || pt.draft; pt.status = 'editing'; break; }
+    case 'pt-save': { const pt = pointOf(d.id, d.key); if(!pt.fix.trim()) return say('Write your version first.'); pt.draft = pt.fix.trim(); pt.status = 'fix'; act('human', `Corrected “${pt.label}” in the AI audit`); break; }
+    case 'pt-wrong': { const pt = pointOf(d.id, d.key); pt.status = 'wrong'; act('human', `Rejected the AI’s “${pt.label}” as not in the source`); break; }
+    case 'pt-reset': { const pt = pointOf(d.id, d.key); pt.status = 'pending'; break; }
+    case 'verify': verifyPaper(d.id); break;
+    case 'reopen': { const p = paperOf(d.id); p.status = 'unverified'; act('human', 'Reopened audit: ' + short(p.title, 60)); break; }
+    case 'log-add': addLog(); break;
+    case 'log-del': S.log = S.log.filter(x => x.id !== d.id); S.conclusions.forEach(c => { if(c.link === d.id) c.link = ''; }); break;
+    case 'concl-add': S.conclusions.push({ id: uid(), text: '', link: '', alt: '' }); break;
+    case 'concl-del': S.conclusions = S.conclusions.filter(x => x.id !== d.id); break;
+    case 'check-draft': checkDraft(); break;
+    case 'select-export': { const t = document.getElementById('export'); if(t){ t.focus(); t.select(); } return; }
+    case 'rev-add': S.reviews.push({ id: uid(), text: '', resp: '', status: 'open' }); break;
+    case 'rev-del': S.reviews = S.reviews.filter(x => x.id !== d.id); break;
+    default: return;
+  }
+  save(); render();
+}
+
+document.addEventListener('click', e => { const el = e.target.closest('[data-act]'); if(el) handle(el.dataset.act, el); });
+document.addEventListener('input', e => {
+  const t = e.target, d = t.dataset; if(!d || t.type === 'checkbox' || t.tagName === 'SELECT') return;
+  if(d.bind){ setPath(d.bind, t.value); save(); return; }
+  if(d.point){ pointOf(d.id, d.point)[d.field] = t.value; save(); return; }
+  if(d.coll){ const it = S[d.coll].find(x => x.id === d.id); if(it){ it[d.field] = t.value; save(); } }
+});
+document.addEventListener('change', e => {
+  const t = e.target, d = t.dataset; if(!d) return;
+  const isToggle = t.type === 'checkbox' || t.tagName === 'SELECT'; if(!isToggle) return;
+  const val = t.type === 'checkbox' ? t.checked : t.value;
+  if(d.bind){ setPath(d.bind, val); }
+  else if(d.coll){ const it = S[d.coll].find(x => x.id === d.id); if(!it) return; it[d.field] = val; if(d.coll === 'log' && d.field === 'rechecked') act('human', 'Marked a result as rechecked'); }
+  else return;
+  save(); render();
+});
+window.addEventListener('hashchange', render);
+render();
+</script>
+</body>
+</html>

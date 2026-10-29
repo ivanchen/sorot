@@ -1,0 +1,87 @@
+"""ORM models. Schema changes go through Alembic (see alembic/versions)."""
+
+from datetime import datetime, timezone
+
+from sqlalchemy import JSON, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from paper_audit.db import Base
+
+COLUMN_NAMES = ("Problem", "Method", "Finding", "Limitations", "So what")
+CLAIM_KINDS = ("extract", "inference", "draft")
+VERDICTS = ("correct", "wrong", "unsure")
+
+
+def utc_now() -> datetime:
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    username: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    project_description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utc_now)
+
+    papers: Mapped[list["Paper"]] = relationship(back_populates="user", cascade="all, delete-orphan")
+
+
+class Paper(Base):
+    __tablename__ = "papers"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    title: Mapped[str] = mapped_column(String(512), nullable=False, default="")
+    authors: Mapped[str] = mapped_column(String(1024), nullable=False, default="")
+    year: Mapped[str] = mapped_column(String(16), nullable=False, default="")
+    column_summaries: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utc_now)
+
+    user: Mapped[User] = relationship(back_populates="papers")
+    paragraphs: Mapped[list["Paragraph"]] = relationship(
+        back_populates="paper", cascade="all, delete-orphan", order_by="Paragraph.position"
+    )
+    claims: Mapped[list["Claim"]] = relationship(
+        back_populates="paper", cascade="all, delete-orphan", order_by="Claim.position"
+    )
+
+
+class Paragraph(Base):
+    __tablename__ = "paragraphs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    paper_id: Mapped[int] = mapped_column(ForeignKey("papers.id", ondelete="CASCADE"), index=True)
+    position: Mapped[int] = mapped_column(Integer, nullable=False)
+    page_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+
+    paper: Mapped[Paper] = relationship(back_populates="paragraphs")
+
+
+class Claim(Base):
+    __tablename__ = "claims"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    paper_id: Mapped[int] = mapped_column(ForeignKey("papers.id", ondelete="CASCADE"), index=True)
+    position: Mapped[int] = mapped_column(Integer, nullable=False)
+    column_name: Mapped[str] = mapped_column(String(32), nullable=False)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    quote: Mapped[str | None] = mapped_column(Text, nullable=True)
+    original_ai_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    original_ai_quote: Mapped[str | None] = mapped_column(Text, nullable=True)
+    rationale: Mapped[str | None] = mapped_column(Text, nullable=True)
+    verification_status: Mapped[str] = mapped_column(String(16), nullable=False, default="none")
+    highlight_segments: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    highlight_rects: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    number_warnings: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    verdict: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    origin: Mapped[str] = mapped_column(String(16), nullable=False, default="initial")
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, nullable=False, default=utc_now, onupdate=utc_now
+    )
+
+    paper: Mapped[Paper] = relationship(back_populates="claims")

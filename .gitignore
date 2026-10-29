@@ -9,7 +9,12 @@ wheels/
 # Virtual environments
 .venv
 
+# Frontend
+frontend/node_modules/
+frontend/dist/
+
 # Local secrets
 .env
+data/
 .pytest_cache/
 .claude/settings.local.json
