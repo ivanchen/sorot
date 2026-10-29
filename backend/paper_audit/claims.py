@@ -1,8 +1,9 @@
-"""Claim verification helpers (deterministic, no LLM)."""
+"""Claim verification helpers (deterministic quote locate + optional LLM support check)."""
 
 from paper_audit.extract import ExtractedClaim
 from paper_audit.models import Claim, Paper
 from paper_audit.pdf import locate_quote_rects
+from paper_audit.support import check_quote_support
 from paper_audit.verify import find_number_warnings, locate_quote
 
 
@@ -42,6 +43,7 @@ def claim_from_extracted(
         quote=extracted.quote,
         rationale=extracted.rationale,
         verification_status=status,
+        quote_support="unchecked",
         highlight_segments=segments,
         highlight_rects=[],
         number_warnings=warnings,
@@ -49,7 +51,41 @@ def claim_from_extracted(
     )
 
 
-def reverify_claim(claim: Claim, paper: Paper, pdf_bytes: bytes | None = None) -> None:
+def apply_quote_support(claims: list[Claim]) -> None:
+    """Batch-label whether each extract claim's quote supports its note.
+
+    Skips claims whose quote was not found in the paper (mark unsupported).
+    Degrades to unchecked when the API key is missing or the call fails.
+    """
+    extract_claims = [claim for claim in claims if claim.kind == "extract"]
+    # not_found quotes cannot support the note; skip sending them to the LLM.
+    to_check_indices = [
+        index
+        for index, claim in enumerate(extract_claims)
+        if claim.verification_status in ("verified", "verified_loose")
+    ]
+    check_pairs = [(extract_claims[i].text, extract_claims[i].quote) for i in to_check_indices]
+    labeled = check_quote_support(check_pairs) if check_pairs else []
+    label_by_index = dict(zip(to_check_indices, labeled))
+
+    for index, claim in enumerate(extract_claims):
+        if claim.verification_status == "not_found":
+            claim.quote_support = "unsupported"
+        else:
+            claim.quote_support = label_by_index.get(index, "unchecked")
+
+    for claim in claims:
+        if claim.kind != "extract":
+            claim.quote_support = "unchecked"
+
+
+def reverify_claim(
+    claim: Claim,
+    paper: Paper,
+    pdf_bytes: bytes | None = None,
+    *,
+    update_support: bool = True,
+) -> None:
     paragraph_texts = [paragraph.text for paragraph in paper.paragraphs]
     paragraph_pages = [paragraph.page_number for paragraph in paper.paragraphs]
 
@@ -72,6 +108,11 @@ def reverify_claim(claim: Claim, paper: Paper, pdf_bytes: bytes | None = None) -
             )
         else:
             claim.highlight_rects = []
+        if update_support:
+            if location.status == "not_found":
+                claim.quote_support = "unsupported"
+            else:
+                apply_quote_support([claim])
         return
 
     if claim.kind == "inference":
@@ -79,6 +120,10 @@ def reverify_claim(claim: Claim, paper: Paper, pdf_bytes: bytes | None = None) -
         claim.highlight_segments = []
         claim.highlight_rects = []
         claim.number_warnings = find_number_warnings(claim.text, claim.quote)
+        if update_support:
+            claim.quote_support = "unchecked"
         return
 
     claim.number_warnings = []
+    if update_support:
+        claim.quote_support = "unchecked"

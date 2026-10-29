@@ -67,6 +67,11 @@ def test_upload_verifies_quotes(client, monkeypatch):
     assert method["number_warnings"] == ["12"]
     assert finding["verification_status"] == "not_found"
     assert draft["verification_status"] == "none"
+    # Without a live support API, verified quotes stay unchecked; not_found → unsupported.
+    assert problem["quote_support"] == "unchecked"
+    assert method["quote_support"] == "unchecked"
+    assert finding["quote_support"] == "unsupported"
+    assert draft["quote_support"] == "unchecked"
     assert paper["not_found_count"] == 1
 
 
@@ -302,9 +307,27 @@ def test_sample_paper_flags_fabricated_quote(client):
     paper = client.post("/api/papers/sample").json()
     assert paper["has_pdf"] is False
     statuses = {claim["text"]: claim["verification_status"] for claim in paper["claims"]}
+    support = {claim["text"]: claim["quote_support"] for claim in paper["claims"]}
     assert statuses["Users were 40% faster than with spreadsheets."] == "not_found"
+    assert support["Users were 40% faster than with spreadsheets."] == "unsupported"
     assert statuses["It was evaluated in a qualitative study with 8 participants."] == "verified"
     assert sum(status == "not_found" for status in statuses.values()) == 1
+
+
+def test_upload_records_quote_support_from_model(client, monkeypatch):
+    monkeypatch.setattr(extract, "run_extraction", fake_run_extraction)
+
+    def fake_support(pairs):
+        return ["supported" if "Ranked" in text else "partial" for text, _quote in pairs]
+
+    monkeypatch.setattr("paper_audit.claims.check_quote_support", fake_support)
+    login(client)
+    paper = upload(client).json()
+    problem, method, finding, draft = paper["claims"]
+    assert problem["quote_support"] == "supported"
+    assert method["quote_support"] == "partial"
+    assert finding["quote_support"] == "unsupported"
+    assert draft["quote_support"] == "unchecked"
 
 
 def test_delete_paper(client, monkeypatch):

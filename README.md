@@ -14,6 +14,9 @@ How it works:
    - `verified_loose`: found when punctuation and spacing are ignored
    - `not_found`: the quote doesn't exist, so the note is probably fabricated
    - Numbers in a note that are missing from its quote are flagged.
+   - Separately, a lightweight model pass labels whether the quote *supports* the note
+     (`supported` / `partial` / `unsupported`); if the API key is missing or the call
+     fails, support stays `unchecked` and the audit still works.
 4. **You audit** each note: Correct, Wrong, or Unsure (about 5 minutes per paper).
 5. **Export** only the notes you marked Correct: a literature review matrix
    (Markdown or CSV, one row per paper) plus per-paper notes with page numbers.

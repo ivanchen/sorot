@@ -18,8 +18,23 @@ export default function ClaimCard({
   let extra = null;
 
   if (claim.kind === "extract") {
+    let supportBadge = null;
+    const support = claim.quote_support || "unchecked";
+    if (support === "supported") {
+      supportBadge = <span className="badge b-ok">Quote supports note</span>;
+    } else if (support === "partial") {
+      supportBadge = <span className="badge b-warn">Quote partially supports note</span>;
+    } else if (support === "unsupported") {
+      supportBadge = <span className="badge b-bad">Quote does not support note</span>;
+    }
+
     if (claim.verification_status === "not_found") {
-      badge = <span className="badge b-bad">Quote not found</span>;
+      badge = (
+        <>
+          <span className="badge b-bad">Quote not found</span>
+          {supportBadge}
+        </>
+      );
       extra = (
         <div className="alert bad">
           The AI cited “{claim.quote}”, but this text isn't in the paper. Suggested verdict: Wrong.
@@ -28,11 +43,34 @@ export default function ClaimCard({
     } else {
       const loose = claim.verification_status === "verified_loose";
       badge = (
-        <span className={`badge ${loose ? "b-warn" : "b-ok"}`}>
-          Quote {loose ? "found (loose)" : "verified"} · p.{pagesOf(claim, paper).join(", ")}
-        </span>
+        <>
+          <span className={`badge ${loose ? "b-warn" : "b-ok"}`}>
+            Quote {loose ? "found (loose)" : "verified"} · p.{pagesOf(claim, paper).join(", ")}
+          </span>
+          {supportBadge}
+        </>
       );
       extra = claim.quote ? <div className="quote">“{claim.quote}”</div> : null;
+      if (support === "unsupported") {
+        extra = (
+          <>
+            {extra}
+            <div className="alert bad">
+              The quote appears in the paper, but it does not support this note. Suggested verdict: Wrong
+              or edit the note.
+            </div>
+          </>
+        );
+      } else if (support === "partial") {
+        extra = (
+          <>
+            {extra}
+            <div className="alert warn">
+              The quote only partially supports this note — check numbers, comparisons, and hedges.
+            </div>
+          </>
+        );
+      }
     }
     if (claim.number_warnings?.length) {
       extra = (

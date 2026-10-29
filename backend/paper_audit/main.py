@@ -11,7 +11,12 @@ from sqlalchemy.orm import Session, selectinload
 from starlette.middleware.sessions import SessionMiddleware
 
 from paper_audit import extract, sample
-from paper_audit.claims import claim_from_extracted, preserve_ai_original_if_needed, reverify_claim
+from paper_audit.claims import (
+    apply_quote_support,
+    claim_from_extracted,
+    preserve_ai_original_if_needed,
+    reverify_claim,
+)
 from paper_audit.columns import merged_column_summaries
 from paper_audit import gap_review
 from paper_audit.auth import current_user, verify_password
@@ -68,6 +73,7 @@ def claim_to_dict(claim: Claim) -> dict:
         "original_ai_quote": claim.original_ai_quote,
         "rationale": claim.rationale,
         "verification_status": claim.verification_status,
+        "quote_support": claim.quote_support,
         "highlight_segments": claim.highlight_segments,
         "highlight_rects": claim.highlight_rects,
         "number_warnings": claim.number_warnings,
@@ -132,7 +138,8 @@ def user_papers(db: Session, user: User) -> list[Paper]:
 def apply_highlight_rects(paper: Paper, pdf_bytes: bytes) -> None:
     for claim in paper.claims:
         if claim.verification_status in ("verified", "verified_loose") and claim.highlight_segments:
-            reverify_claim(claim, paper, pdf_bytes)
+            # Rects only — quote_support is set once at extraction / claim edit time.
+            reverify_claim(claim, paper, pdf_bytes, update_support=False)
         else:
             claim.highlight_rects = []
 
@@ -161,6 +168,7 @@ def save_paper(
         claim_from_extracted(extracted, position=index, paragraph_texts=paragraph_texts)
         for index, extracted in enumerate(extraction.claims)
     ]
+    apply_quote_support(claims)
     paper.claims = claims
     db.add(paper)
     db.commit()
@@ -320,6 +328,8 @@ def completeness_review(
             db.flush()
             if pdf_bytes:
                 reverify_claim(claim, paper, pdf_bytes)
+            else:
+                apply_quote_support([claim])
             added_ids.append(claim.id)
         db.commit()
 

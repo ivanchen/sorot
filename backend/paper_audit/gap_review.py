@@ -9,7 +9,7 @@ from paper_audit.extract import (
     ExtractionError,
     ExtractedClaim,
     _request_json,
-    build_paper_text,
+    build_prioritized_paper_text,
     credentials_configured,
 )
 from paper_audit.config import settings
@@ -48,8 +48,14 @@ OUTPUT_EXAMPLE = {
 
 SYSTEM_PROMPT = f"""You review a graduate student's literature-review notes for ONE paper.
 
-The student already audited initial AI notes and wrote one paragraph per column (Problem, Method, \
-Finding, Limitations, So what). Your job:
+Column expectations:
+- Problem: research question, claimed gap, stated contribution.
+- Method: design, participants/dataset+size, setting, baselines/conditions, measures.
+- Finding: main results with exact numbers/effect sizes and comparison targets.
+- Limitations: author-stated (extract+quote) vs model-inferred (inference+rationale), kept separate.
+- So what: names at least one concrete thing the paper did not do that the student's project does.
+
+The student already audited initial AI notes and wrote one paragraph per column. Your job:
 1. Judge whether each column summary is adequate for a related-work matrix (adequate / partial / weak).
 2. Suggest NEW claims only where important paper content is missing from their summaries.
 3. Do NOT repeat points already covered in existing notes or column summaries.
@@ -115,7 +121,7 @@ def run_completeness_review(
                 f"<project_description>\n{project_description.strip()}\n</project_description>\n\n"
                 f"<column_summaries>\n{_summaries_block(column_summaries)}\n</column_summaries>\n\n"
                 f"<existing_claims>\n{_existing_notes_block(paper)}\n</existing_claims>\n\n"
-                f"<paper>\n{build_paper_text(paragraphs)}\n</paper>"
+                f"<paper>\n{build_prioritized_paper_text(paragraphs)}\n</paper>"
             ),
         },
     ]
