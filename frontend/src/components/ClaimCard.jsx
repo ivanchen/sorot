@@ -14,6 +14,10 @@ export default function ClaimCard({
 }) {
   const addonBadge =
     claim.origin === "gap_review" ? <span className="badge b-inf">Suggested add-on</span> : null;
+  const bulkBadge =
+    claim.verdict_source === "bulk" ? (
+      <span className="badge b-inf">Bulk-accepted</span>
+    ) : null;
   let badge = null;
   let extra = null;
 
@@ -134,6 +138,7 @@ export default function ClaimCard({
       }}
     >
       {addonBadge}
+      {bulkBadge}
       {badge}
       {body}
       {extra}
