@@ -110,16 +110,20 @@ jobs:
           REMOTE_PATH="${DEPLOY_PATH%/}"
           ssh -p "$DEPLOY_PORT" "$DEPLOY_USER@$DEPLOY_HOST" bash -s <<EOF
           set -euo pipefail
+          export PATH="\$HOME/.local/bin:/usr/local/bin:\$PATH"
           cd "$REMOTE_PATH"
           if [ ! -f .env ]; then
             echo "Missing $REMOTE_PATH/.env — copy .env.example and fill secrets on the server first."
             exit 1
           fi
           if ! command -v uv >/dev/null 2>&1; then
-            echo "uv not found on PATH. Install with: curl -LsSf https://astral.sh/uv/install.sh | sh"
-            exit 1
+            echo "uv missing; installing for \$USER (no sudo)…"
+            curl -LsSf https://astral.sh/uv/install.sh | sh
+            export PATH="\$HOME/.local/bin:\$PATH"
           fi
+          command -v uv
           cd "$REMOTE_PATH/backend"
+          # Creates/updates backend/.venv — do not create .venv by hand.
           uv sync --no-dev
           uv run alembic upgrade head
           if [ -n "${DEPLOY_RESTART_CMD}" ]; then
