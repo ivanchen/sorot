@@ -22,7 +22,7 @@ def upgrade() -> None:
     user_cols = {c["name"] for c in inspector.get_columns("users")}
     if "ai_prompts" not in user_cols:
         op.add_column("users", sa.Column("ai_prompts", sa.JSON(), nullable=True))
-        op.execute(sa.text("UPDATE users SET ai_prompts = CAST('{}' AS JSON) WHERE ai_prompts IS NULL"))
+        op.execute(sa.text("UPDATE users SET ai_prompts = '{}' WHERE ai_prompts IS NULL"))
         op.alter_column("users", "ai_prompts", existing_type=sa.JSON(), nullable=False)
 
 
