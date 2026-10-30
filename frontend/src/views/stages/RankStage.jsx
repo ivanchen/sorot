@@ -1,9 +1,37 @@
 import {useEffect, useMemo, useState} from "react";
+import {Link} from "react-router-dom";
 import {api} from "../../api/client.js";
 import {projectRankingsApi} from "../../api/paths.js";
 
 function soWhatHint(paper) {
   return (paper.closeness_rationale || paper.screening?.relevance_reason || "").trim();
+}
+
+function SortableTh({columnKey, label, sortKey, sortDir, onSort}) {
+  const active = sortKey === columnKey;
+  const indicator = active ? (sortDir === "asc" ? " ▲" : " ▼") : "";
+  return (
+    <th scope="col" aria-sort={active ? (sortDir === "asc" ? "ascending" : "descending") : "none"}>
+      <button type="button" className="th-sort" onClick={() => onSort(columnKey)}>
+        {label}
+        {indicator}
+      </button>
+    </th>
+  );
+}
+
+function draftPct(drafts, paper) {
+  const raw = drafts[paper.id]?.closeness_pct;
+  if (raw === "" || raw == null) return null;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : null;
+}
+
+function draftRank(drafts, paper) {
+  const raw = drafts[paper.id]?.review_rank;
+  if (raw === "" || raw == null) return null;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : null;
 }
 
 export default function RankStage({projectId, papers, onPapersChange}) {
@@ -12,16 +40,12 @@ export default function RankStage({projectId, papers, onPapersChange}) {
     [papers],
   );
 
-  const sorted = useMemo(() => {
-    return [...active].sort((a, b) => {
-      const ra = a.review_rank ?? 9999;
-      const rb = b.review_rank ?? 9999;
-      if (ra !== rb) return ra - rb;
-      return (a.title || a.filename).localeCompare(b.title || b.filename);
-    });
-  }, [active]);
-
   const [drafts, setDrafts] = useState({});
+  const [sortKey, setSortKey] = useState("rank");
+  const [sortDir, setSortDir] = useState("asc");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [savedHint, setSavedHint] = useState("");
 
   useEffect(() => {
     setDrafts((prev) => {
@@ -38,9 +62,43 @@ export default function RankStage({projectId, papers, onPapersChange}) {
       return map;
     });
   }, [active]);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-  const [savedHint, setSavedHint] = useState("");
+
+  const sorted = useMemo(() => {
+    const list = [...active];
+    const dir = sortDir === "asc" ? 1 : -1;
+    list.sort((a, b) => {
+      if (sortKey === "closeness") {
+        const ca = draftPct(drafts, a);
+        const cb = draftPct(drafts, b);
+        if (ca == null && cb == null) {
+          return (a.title || a.filename).localeCompare(b.title || b.filename);
+        }
+        if (ca == null) return 1;
+        if (cb == null) return -1;
+        if (ca !== cb) return (ca - cb) * dir;
+        return (a.title || a.filename).localeCompare(b.title || b.filename);
+      }
+      if (sortKey === "paper") {
+        return (a.title || a.filename).localeCompare(b.title || b.filename) * dir;
+      }
+      // default: rank
+      const ra = draftRank(drafts, a);
+      const rb = draftRank(drafts, b);
+      const na = ra ?? 9999;
+      const nb = rb ?? 9999;
+      if (na !== nb) return (na - nb) * dir;
+      return (a.title || a.filename).localeCompare(b.title || b.filename);
+    });
+    return list;
+  }, [active, drafts, sortKey, sortDir]);
+
+  function onSort(key) {
+    if (sortKey === key) setSortDir((d) => (d === "asc" ? "desc" : "asc"));
+    else {
+      setSortKey(key);
+      setSortDir(key === "closeness" ? "desc" : "asc");
+    }
+  }
 
   function updateDraft(paperId, patch) {
     setDrafts((prev) => ({...prev, [paperId]: {...prev[paperId], ...patch}}));
@@ -103,18 +161,36 @@ export default function RankStage({projectId, papers, onPapersChange}) {
         <>
           <p className="note">
             {rankedCount} of {active.length} have both rank and closeness %. Save before opening Literature
-            review.
+            review. Click a paper title to open its audit.
           </p>
           {error ? <div className="alert bad">{error}</div> : null}
           {savedHint ? <div className="alert ok">{savedHint}</div> : null}
           <div className="table-wrap">
-            <table className="screening-table">
+            <table className="screening-table rank-table">
               <thead>
                 <tr>
-                  <th>Rank</th>
-                  <th>Paper</th>
-                  <th>Closeness %</th>
-                  <th>Rationale (from So what)</th>
+                  <SortableTh
+                    columnKey="rank"
+                    label="Rank"
+                    sortKey={sortKey}
+                    sortDir={sortDir}
+                    onSort={onSort}
+                  />
+                  <SortableTh
+                    columnKey="paper"
+                    label="Paper"
+                    sortKey={sortKey}
+                    sortDir={sortDir}
+                    onSort={onSort}
+                  />
+                  <SortableTh
+                    columnKey="closeness"
+                    label="Closeness %"
+                    sortKey={sortKey}
+                    sortDir={sortDir}
+                    onSort={onSort}
+                  />
+                  <th scope="col">Rationale (from So what)</th>
                 </tr>
               </thead>
               <tbody>
@@ -124,43 +200,48 @@ export default function RankStage({projectId, papers, onPapersChange}) {
                     closeness_pct: "",
                     closeness_rationale: "",
                   };
+                  const title = paper.title || paper.filename;
                   return (
                     <tr key={paper.id}>
-                      <td>
+                      <td className="rank-cell-rank">
                         <input
                           type="number"
                           min={1}
                           className="screening-select"
-                          style={{width: 72}}
                           value={d.review_rank}
-                          aria-label={`Rank for ${paper.title || paper.filename}`}
+                          aria-label={`Rank for ${title}`}
                           onChange={(e) => updateDraft(paper.id, {review_rank: e.target.value})}
                         />
                       </td>
-                      <td className="title-cell">
-                        <b>{paper.title || paper.filename}</b>
+                      <td className="title-cell rank-title-cell">
+                        <Link
+                          className="rank-title-link"
+                          to={`/projects/${projectId}/papers/${paper.id}/audit`}
+                        >
+                          {title}
+                        </Link>
                         <div className="note">
                           {paper.year || "—"}
                           {paper.screening?.decision ? ` · ${paper.screening.decision}` : ""}
                         </div>
                       </td>
-                      <td>
+                      <td className="rank-cell-pct">
                         <input
                           type="number"
                           min={0}
                           max={100}
                           className="screening-select"
-                          style={{width: 80}}
                           value={d.closeness_pct}
-                          aria-label={`Closeness for ${paper.title || paper.filename}`}
+                          aria-label={`Closeness for ${title}`}
                           onChange={(e) => updateDraft(paper.id, {closeness_pct: e.target.value})}
                         />
                       </td>
-                      <td>
+                      <td className="rank-cell-rationale">
                         <textarea
-                          rows={3}
+                          rows={4}
+                          className="rank-rationale"
                           value={d.closeness_rationale}
-                          aria-label={`Rationale for ${paper.title || paper.filename}`}
+                          aria-label={`Rationale for ${title}`}
                           onChange={(e) => updateDraft(paper.id, {closeness_rationale: e.target.value})}
                         />
                       </td>

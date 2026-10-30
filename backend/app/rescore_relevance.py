@@ -19,7 +19,7 @@ def main() -> None:
         "Relevance rescore: "
         f"total={result['total']} done={result['done']} failed={result['failed']} "
         f"moved_up={result['moved_up']} moved_down={result['moved_down']} "
-        f"unchanged={result['unchanged']}"
+        f"newly_scored={result['newly_scored']} unchanged={result['unchanged']}"
     )
     if result["failed"]:
         raise SystemExit(1)

@@ -404,13 +404,15 @@ export default function AuditStage({projectId, project, papers, llmConfigured, o
 
   useEffect(() => {
     let active = true;
-    let wasRunning = false;
+    let lastFinishedAt = null;
     async function refreshRescoreStatus() {
       try {
         const status = await api(projectRelevanceRescoreStatusApi(projectId));
         if (!active) return;
-        if (wasRunning && !status.running) await onPapersChange();
-        wasRunning = status.running;
+        if (status.finished_at && status.finished_at !== lastFinishedAt) {
+          lastFinishedAt = status.finished_at;
+          await onPapersChange();
+        }
         setRescoreStatus(status);
         setRescoreError("");
       } catch (error) {
@@ -503,11 +505,14 @@ export default function AuditStage({projectId, project, papers, llmConfigured, o
           <span className="note">
             {rescoreStatus.completed}/{rescoreStatus.total} completed · {rescoreStatus.failed} failed
           </span>
-        ) : rescoreStatus?.total ? (
+        ) : rescoreStatus?.finished_at ? (
           <span className="note">
             Last rescore: {rescoreStatus.done} done, {rescoreStatus.failed} failed · moved up{" "}
-            {rescoreStatus.moved_up}, down {rescoreStatus.moved_down}, unchanged {rescoreStatus.unchanged}
+            {rescoreStatus.moved_up}, down {rescoreStatus.moved_down}, newly scored{" "}
+            {rescoreStatus.newly_scored}, unchanged {rescoreStatus.unchanged}
           </span>
+        ) : rescoreStatus?.total ? (
+          <span className="note">{rescoreStatus.total} papers need relevance scoring.</span>
         ) : (
           <span className="note">All papers use the current relevance rubric.</span>
         )}

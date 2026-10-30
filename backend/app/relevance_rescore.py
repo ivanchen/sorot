@@ -161,6 +161,8 @@ def rescore_paper(
         new_score = normalize_screening(paper.screening)["relevance"]
         db.commit()
 
+    if old_score is None and new_score is not None:
+        return "new"
     if old_score is None or new_score is None or old_score == new_score:
         return "unchanged"
     return "up" if new_score > old_score else "down"
@@ -214,6 +216,7 @@ class RelevanceRescoreQueue:
                     "pending": len(paper_ids),
                     "moved_up": 0,
                     "moved_down": 0,
+                    "newly_scored": 0,
                     "unchanged": 0,
                     "running": bool(paper_ids),
                     "started_at": _utc_iso_now(),
@@ -253,6 +256,8 @@ class RelevanceRescoreQueue:
                     job["moved_up"] += 1
                 elif result == "down":
                     job["moved_down"] += 1
+                elif result == "new":
+                    job["newly_scored"] += 1
                 else:
                     job["unchanged"] += 1
             job["pending"] = max(0, job["total"] - job["completed"])
@@ -287,6 +292,7 @@ class RelevanceRescoreQueue:
             "pending": len(stale),
             "moved_up": 0,
             "moved_down": 0,
+            "newly_scored": 0,
             "unchanged": 0,
             "running": False,
             "started_at": None,
@@ -311,6 +317,7 @@ def run_rescore_command(project_id: int | None = None) -> dict:
         "failed": 0,
         "moved_up": 0,
         "moved_down": 0,
+        "newly_scored": 0,
         "unchanged": 0,
     }
     logger.info("Starting CLI relevance rescore total=%s", result["total"])
@@ -329,6 +336,8 @@ def run_rescore_command(project_id: int | None = None) -> dict:
                     result["moved_up"] += 1
                 elif outcome == "down":
                     result["moved_down"] += 1
+                elif outcome == "new":
+                    result["newly_scored"] += 1
                 else:
                     result["unchanged"] += 1
             logger.info(
