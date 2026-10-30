@@ -127,9 +127,10 @@ jobs:
           uv sync --no-dev
           uv run alembic upgrade head
           if [ -n "${DEPLOY_RESTART_CMD}" ]; then
-            if ! eval "${DEPLOY_RESTART_CMD}"; then
-              echo "Restart failed. Example: DEPLOY_RESTART_CMD='pm2 restart sorot'"
-              exit 1
+            if pm2 describe sorot >/dev/null 2>&1; then
+              eval "${DEPLOY_RESTART_CMD}"
+            else
+              pm2 start "$REMOTE_PATH/deploy/pm2/ecosystem.config.js"
             fi
           else
             echo "DEPLOY_RESTART_CMD is empty; skipped process restart."
