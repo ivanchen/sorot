@@ -45,6 +45,9 @@ export default function ProjectsView({username, onLogout}) {
           <Link to="/settings/ai-prompts" className="button small">
             AI prompts
           </Link>
+          <Link to="/settings/grokbot-api" className="button small">
+            Grokbot API
+          </Link>
           <button type="button" className="link" onClick={onLogout}>
             Sign out
           </button>

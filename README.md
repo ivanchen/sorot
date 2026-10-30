@@ -52,26 +52,14 @@ cp ../.env.example ../.env        # then edit .env at the repo root
 | `DEEPSEEK_API_KEY` | DeepSeek API key (from platform.deepseek.com) |
 | `DEEPSEEK_MODEL` | Defaults to `deepseek-chat` |
 | `DEEPSEEK_BASE_URL` | Defaults to `https://api.deepseek.com` |
-| `GROKBOT_API_KEY` | Optional bearer token for the Grokbot integration |
-| `GROKBOT_USERNAME` | Existing Sorot account whose projects Grokbot can access |
 
 ### Grokbot API
 
-Generate a secret token and add it, plus the Sorot account to authorize, to the
-repository-root `.env` file:
-
-```bash
-python -c 'import secrets; print(secrets.token_urlsafe(32))'
-```
-
-```dotenv
-GROKBOT_API_KEY=paste-the-generated-token-here
-GROKBOT_USERNAME=your-sorot-username
-```
-
-Restart the backend after changing `.env`. Send the key as
-`Authorization: Bearer <GROKBOT_API_KEY>`. The versioned API is limited to the
-configured account:
+Sign in to Sorot and open **Grokbot API** from the projects page. Generate a key
+there; Sorot shows the full key only once. Rotating a key immediately revokes the
+previous key. Apply database migrations first with `uv run alembic upgrade head`
+from `backend/`. Send the key as `Authorization: Bearer <key>`. The versioned
+API is limited to the signed-in account that created the key:
 
 - `GET /api/grokbot/v1/projects` lists its projects.
 - `GET /api/grokbot/v1/projects/{project_id}/papers` returns each paper's extracted
@@ -80,9 +68,10 @@ configured account:
   PDF and adds it through the regular extraction and screening pipeline.
 
 The API key is a bearer secret: anyone who obtains it can use these endpoints.
-Use HTTPS when the backend is reachable outside your machine, keep the key out
-of source control and chat, and rotate it by replacing the value in `.env`.
-Reading the library sends its extracted paper text to the Grokbot caller.
+Sorot stores only a hash of the key. Use HTTPS when the backend is reachable
+outside your machine, keep the key private, and revoke or rotate it from the
+Grokbot API settings page if it is exposed. Reading the library sends its
+extracted paper text to the Grokbot caller.
 
 ### Database
 

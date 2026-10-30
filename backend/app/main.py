@@ -1,5 +1,7 @@
 """FastAPI app: JSON API under /api, static frontend at /."""
 
+import hashlib
+import secrets
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -32,7 +34,7 @@ from app.auth import current_user, grokbot_user, verify_password
 from app.config import settings
 from app.db import get_db
 from app.export import paper_markdown, review_csv, review_markdown
-from app.models import COLUMN_NAMES, VERDICTS, Claim, Paper, Paragraph, Project, User
+from app.models import ApiKey, COLUMN_NAMES, VERDICTS, Claim, Paper, Paragraph, Project, User, utc_now
 from app import pdf_storage
 from app.pdf import ParsedParagraph, PdfParseError, parse_pdf
 from app.project_prompt import blank_question, compose_project_prompt
@@ -394,6 +396,47 @@ def update_ai_prompts(
     db.commit()
     db.refresh(user)
     return {"prompts": prompts_catalog(user.ai_prompts)}
+
+
+@app.get("/api/integrations/grokbot/api-key")
+def get_grokbot_api_key(user: User = Depends(current_user), db: Session = Depends(get_db)) -> dict:
+    key = db.scalar(
+        select(ApiKey)
+        .where(ApiKey.user_id == user.id, ApiKey.revoked_at.is_(None))
+        .order_by(ApiKey.created_at.desc(), ApiKey.id.desc())
+    )
+    return {
+        "active_key": (
+            {"prefix": key.prefix, "created_at": key.created_at.isoformat()} if key else None
+        )
+    }
+
+
+@app.post("/api/integrations/grokbot/api-key")
+def create_grokbot_api_key(user: User = Depends(current_user), db: Session = Depends(get_db)) -> dict:
+    now = utc_now()
+    db.query(ApiKey).filter(ApiKey.user_id == user.id, ApiKey.revoked_at.is_(None)).update(
+        {ApiKey.revoked_at: now}, synchronize_session=False
+    )
+    token = f"sorot_grok_{secrets.token_urlsafe(32)}"
+    key = ApiKey(
+        user_id=user.id,
+        token_hash=hashlib.sha256(token.encode()).hexdigest(),
+        prefix=token[:16],
+        created_at=now,
+    )
+    db.add(key)
+    db.commit()
+    return {"api_key": token, "prefix": key.prefix, "created_at": now.isoformat()}
+
+
+@app.delete("/api/integrations/grokbot/api-key")
+def revoke_grokbot_api_key(user: User = Depends(current_user), db: Session = Depends(get_db)) -> dict:
+    db.query(ApiKey).filter(ApiKey.user_id == user.id, ApiKey.revoked_at.is_(None)).update(
+        {ApiKey.revoked_at: utc_now()}, synchronize_session=False
+    )
+    db.commit()
+    return {"ok": True}
 
 
 # ---------- projects ----------
