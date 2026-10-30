@@ -23,7 +23,7 @@ def upgrade() -> None:
     if "screening" not in paper_cols:
         # MySQL JSON columns cannot use DEFAULT in ALTER TABLE; backfill then enforce NOT NULL.
         op.add_column("papers", sa.Column("screening", sa.JSON(), nullable=True))
-        op.execute(sa.text("UPDATE papers SET screening = CAST('{}' AS JSON) WHERE screening IS NULL"))
+        op.execute(sa.text("UPDATE papers SET screening = '{}' WHERE screening IS NULL"))
         op.alter_column("papers", "screening", existing_type=sa.JSON(), nullable=False)
 
 

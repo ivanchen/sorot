@@ -17,11 +17,21 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
-    # MySQL JSON columns cannot use DEFAULT in ALTER TABLE; backfill then enforce NOT NULL.
-    op.add_column("claims", sa.Column("highlight_rects", sa.JSON(), nullable=True))
-    op.execute(sa.text("UPDATE claims SET highlight_rects = CAST('[]' AS JSON) WHERE highlight_rects IS NULL"))
+    # MySQL/MariaDB JSON columns often cannot use DEFAULT in ALTER TABLE;
+    # backfill then enforce NOT NULL. Use a JSON literal string — CAST(... AS JSON)
+    # is not valid on older MariaDB.
+    bind = op.get_bind()
+    inspector = sa.inspect(bind)
+    cols = {c["name"] for c in inspector.get_columns("claims")}
+    if "highlight_rects" not in cols:
+        op.add_column("claims", sa.Column("highlight_rects", sa.JSON(), nullable=True))
+    op.execute(sa.text("UPDATE claims SET highlight_rects = '[]' WHERE highlight_rects IS NULL"))
     op.alter_column("claims", "highlight_rects", existing_type=sa.JSON(), nullable=False)
 
 
 def downgrade() -> None:
-    op.drop_column("claims", "highlight_rects")
+    bind = op.get_bind()
+    inspector = sa.inspect(bind)
+    cols = {c["name"] for c in inspector.get_columns("claims")}
+    if "highlight_rects" in cols:
+        op.drop_column("claims", "highlight_rects")

@@ -21,7 +21,7 @@ def upgrade() -> None:
     inspector = sa.inspect(bind)
     if "column_summaries" not in {column["name"] for column in inspector.get_columns("papers")}:
         op.add_column("papers", sa.Column("column_summaries", sa.JSON(), nullable=True))
-    op.execute(sa.text("UPDATE papers SET column_summaries = CAST('{}' AS JSON) WHERE column_summaries IS NULL"))
+    op.execute(sa.text("UPDATE papers SET column_summaries = '{}' WHERE column_summaries IS NULL"))
     op.alter_column("papers", "column_summaries", existing_type=sa.JSON(), nullable=False)
 
 
