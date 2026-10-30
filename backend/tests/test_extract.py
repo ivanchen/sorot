@@ -1,12 +1,12 @@
-from paper_audit import extract
-from paper_audit.extract import (
+from app import extract
+from app.extract import (
     Extraction,
     ExtractedClaim,
     build_prioritized_paper_text,
     classify_paragraphs,
     run_extraction,
 )
-from paper_audit.pdf import ParsedParagraph
+from app.pdf import ParsedParagraph
 from tests.test_api import use_fake_deepseek
 
 
@@ -127,7 +127,7 @@ def test_long_paper_uses_two_column_passes(monkeypatch):
 
 
 def test_system_prompt_defines_columns():
-    from paper_audit.ai_prompts import default_extraction_prompt
+    from app.ai_prompts import default_extraction_prompt
 
     prompt = default_extraction_prompt().lower()
     assert "research question" in prompt

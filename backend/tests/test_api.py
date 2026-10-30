@@ -5,13 +5,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from paper_audit import column_extract, extract, gap_review, screening_extract
-from paper_audit.column_extract import ColumnRefreshOutput
-from paper_audit.screening_extract import ScreeningSuggestion
-from paper_audit.gap_review import ColumnAssessment, CompletenessReview
-from paper_audit.extract import ExtractedClaim, Extraction
-from paper_audit import pdf_storage
-from paper_audit.pdf import ParsedParagraph
+from app import auth, column_extract, extract, gap_review, screening_extract
+from app.column_extract import ColumnRefreshOutput
+from app.screening_extract import ScreeningSuggestion
+from app.gap_review import ColumnAssessment, CompletenessReview
+from app.extract import ExtractedClaim, Extraction
+from app import pdf_storage
+from app.pdf import ParsedParagraph
 from tests.conftest import login
 from tests.test_pdf import make_pdf
 
@@ -117,6 +117,55 @@ def test_upload_rejects_non_pdf(client):
         files={"file": ("x.pdf", b"hello", "application/pdf")},
     )
     assert response.status_code == 422
+
+
+def test_grokbot_api_requires_configuration(client, monkeypatch):
+    monkeypatch.setattr(
+        auth, "settings", replace(auth.settings, grokbot_api_key=None, grokbot_username="alice")
+    )
+    response = client.get("/api/grokbot/v1/projects")
+    assert response.status_code == 503
+
+
+def test_grokbot_api_reads_own_library_and_uploads_papers(client, monkeypatch):
+    monkeypatch.setattr(extract, "run_extraction", fake_run_extraction)
+    monkeypatch.setattr(
+        auth,
+        "settings",
+        replace(auth.settings, grokbot_api_key="test-grokbot-key", grokbot_username="alice"),
+    )
+
+    login(client, "alice")
+    alice_project = create_project(client, "Alice project")
+    set_question(client, alice_project["id"], rq="How do rankings mislead?")
+    uploaded = upload(client, alice_project["id"]).json()
+    login(client, "bob")
+    bob_project = create_project(client, "Bob project")
+
+    route = "/api/grokbot/v1/projects"
+    assert client.get(route).status_code == 401
+    assert client.get(route, headers={"Authorization": "Bearer wrong-key"}).status_code == 401
+
+    headers = {"Authorization": "Bearer test-grokbot-key"}
+    projects = client.get(route, headers=headers)
+    assert [project["title"] for project in projects.json()] == ["Alice project"]
+
+    papers_response = client.get(
+        f"{route}/{alice_project['id']}/papers", headers=headers
+    )
+    assert papers_response.status_code == 200
+    paper_data = papers_response.json()
+    assert paper_data["papers"][0]["id"] == uploaded["id"]
+    assert "Ranked lists hide how attributes combine." in paper_data["papers"][0]["paragraphs"][0]["text"]
+
+    added_response = client.post(
+        f"{route}/{alice_project['id']}/papers",
+        headers=headers,
+        files={"file": ("candidate.pdf", UPLOADED_PDF, "application/pdf")},
+    )
+    assert added_response.status_code == 200
+    assert added_response.json()["title"] == "Fake Paper"
+    assert client.get(f"{route}/{bob_project['id']}/papers", headers=headers).status_code == 404
 
 
 def test_extraction_error_is_reported(client, monkeypatch):
@@ -379,7 +428,7 @@ def test_upload_records_quote_support_from_model(client, monkeypatch):
     def fake_support(pairs):
         return ["supported" if "Ranked" in text else "partial" for text, _quote in pairs]
 
-    monkeypatch.setattr("paper_audit.claims.check_quote_support", fake_support)
+    monkeypatch.setattr("app.claims.check_quote_support", fake_support)
     login(client)
     paper = upload(client).json()
     problem, method, finding, draft = paper["claims"]
@@ -477,7 +526,7 @@ def test_column_refresh_claims(client, monkeypatch):
             ],
         )
 
-    monkeypatch.setattr("paper_audit.main.column_extract.run_column_refresh", fake_refresh)
+    monkeypatch.setattr("app.main.column_extract.run_column_refresh", fake_refresh)
 
     refreshed = client.post(
         f"/api/projects/{pid}/papers/{paper_id}/columns/Problem/refresh-claims",
@@ -512,7 +561,7 @@ def test_column_refresh_claims(client, monkeypatch):
             ],
         )
 
-    monkeypatch.setattr("paper_audit.main.column_extract.run_column_refresh", fake_refresh_drop)
+    monkeypatch.setattr("app.main.column_extract.run_column_refresh", fake_refresh_drop)
     dropped = client.post(
         f"/api/projects/{pid}/papers/{paper2_id}/columns/Problem/refresh-claims",
     )

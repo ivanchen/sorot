@@ -1,6 +1,6 @@
 """Per-column summary text for a paper (user-editable export notes)."""
 
-from paper_audit.models import COLUMN_NAMES, Claim, Paper
+from app.models import COLUMN_NAMES, Claim, Paper
 
 
 def auto_column_summary(claims: list[Claim], column: str) -> str:

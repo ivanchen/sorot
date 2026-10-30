@@ -5,17 +5,17 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, ValidationError
 
-from paper_audit.extract import (
+from app.extract import (
     ExtractionError,
     ExtractedClaim,
     _request_json,
     build_paper_text,
     credentials_configured,
 )
-from paper_audit.ai_prompts import system_prompt_for
-from paper_audit.config import settings
-from paper_audit.models import COLUMN_NAMES, Claim
-from paper_audit.pdf import ParsedParagraph
+from app.ai_prompts import system_prompt_for
+from app.config import settings
+from app.models import COLUMN_NAMES, Claim
+from app.pdf import ParsedParagraph
 
 import openai
 

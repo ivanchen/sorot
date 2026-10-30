@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from sqlalchemy import JSON, DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from paper_audit.db import Base
+from app.db import Base
 
 COLUMN_NAMES = ("Problem", "Method", "Finding", "Limitations", "So what")
 CLAIM_KINDS = ("extract", "inference", "draft")

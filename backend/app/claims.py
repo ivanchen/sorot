@@ -1,11 +1,11 @@
 """Claim verification helpers (deterministic quote locate + optional LLM support check)."""
 
-from paper_audit.extract import ExtractedClaim
-from paper_audit.models import Claim, Paper
-from paper_audit.pdf import locate_quote_rects
-from paper_audit.screening import RELEVANCE_REASON_MAX, normalize_screening
-from paper_audit.support import check_quote_support
-from paper_audit.verify import find_number_warnings, locate_quote
+from app.extract import ExtractedClaim
+from app.models import Claim, Paper
+from app.pdf import locate_quote_rects
+from app.screening import RELEVANCE_REASON_MAX, normalize_screening
+from app.support import check_quote_support
+from app.verify import find_number_warnings, locate_quote
 
 
 def so_what_draft(paper: Paper) -> Claim | None:

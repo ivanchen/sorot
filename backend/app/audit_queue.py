@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from paper_audit.models import Claim, Paper
+from app.models import Claim, Paper
 
 # Higher score = riskier = shown first in the queue.
 RISK_NOT_FOUND = 100

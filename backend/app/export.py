@@ -9,8 +9,8 @@ drop bulk-accepted rows entirely. Discarded papers (screening) are always omitte
 import csv
 import io
 
-from paper_audit.models import COLUMN_NAMES, Claim, Paper
-from paper_audit.screening import display_venue, is_discarded, normalize_screening
+from app.models import COLUMN_NAMES, Claim, Paper
+from app.screening import display_venue, is_discarded, normalize_screening
 
 
 def _source_label(claim: Claim, paper: Paper) -> str:

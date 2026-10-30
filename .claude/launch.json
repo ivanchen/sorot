@@ -5,7 +5,7 @@
       "name": "paper-audit",
       "cwd": "backend",
       "runtimeExecutable": "uv",
-      "runtimeArgs": ["run", "uvicorn", "paper_audit.main:app", "--port", "8000", "--reload"],
+      "runtimeArgs": ["run", "uvicorn", "app.main:app", "--port", "8000", "--reload"],
       "port": 8000
     }
   ]

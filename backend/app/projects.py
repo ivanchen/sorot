@@ -4,8 +4,8 @@ from datetime import datetime, timezone
 
 from fastapi import HTTPException
 
-from paper_audit.models import Project
-from paper_audit.project_prompt import SECTION_PROMPT_LABELS, blank_question
+from app.models import Project
+from app.project_prompt import SECTION_PROMPT_LABELS, blank_question
 
 QUESTION_FIELDS = ("why", "rq", "plan", "hyp", "validation", "falsify")
 

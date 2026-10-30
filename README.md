@@ -52,6 +52,37 @@ cp ../.env.example ../.env        # then edit .env at the repo root
 | `DEEPSEEK_API_KEY` | DeepSeek API key (from platform.deepseek.com) |
 | `DEEPSEEK_MODEL` | Defaults to `deepseek-chat` |
 | `DEEPSEEK_BASE_URL` | Defaults to `https://api.deepseek.com` |
+| `GROKBOT_API_KEY` | Optional bearer token for the Grokbot integration |
+| `GROKBOT_USERNAME` | Existing Sorot account whose projects Grokbot can access |
+
+### Grokbot API
+
+Generate a secret token and add it, plus the Sorot account to authorize, to the
+repository-root `.env` file:
+
+```bash
+python -c 'import secrets; print(secrets.token_urlsafe(32))'
+```
+
+```dotenv
+GROKBOT_API_KEY=paste-the-generated-token-here
+GROKBOT_USERNAME=your-sorot-username
+```
+
+Restart the backend after changing `.env`. Send the key as
+`Authorization: Bearer <GROKBOT_API_KEY>`. The versioned API is limited to the
+configured account:
+
+- `GET /api/grokbot/v1/projects` lists its projects.
+- `GET /api/grokbot/v1/projects/{project_id}/papers` returns each paper's extracted
+  full text, notes, and screening details.
+- `POST /api/grokbot/v1/projects/{project_id}/papers` accepts a multipart `file`
+  PDF and adds it through the regular extraction and screening pipeline.
+
+The API key is a bearer secret: anyone who obtains it can use these endpoints.
+Use HTTPS when the backend is reachable outside your machine, keep the key out
+of source control and chat, and rotate it by replacing the value in `.env`.
+Reading the library sends its extracted paper text to the Grokbot caller.
 
 ### Database
 
@@ -66,10 +97,10 @@ Then from `backend/`, create the tables with Alembic and the login account:
 ```bash
 cd backend
 uv run alembic upgrade head
-uv run python -m paper_audit.seed
+uv run python -m app.seed
 ```
 
-After you change `backend/paper_audit/models.py`, create a migration with
+After you change `backend/app/models.py`, create a migration with
 `uv run alembic revision --autogenerate -m "describe change"` (from `backend/`) and review it before running `upgrade head`.
 
 ### Run
@@ -77,7 +108,7 @@ After you change `backend/paper_audit/models.py`, create a migration with
 **Development** (React hot reload + API):
 
 ```bash
-cd backend && uv run uvicorn paper_audit.main:app --port 8000 --reload
+cd backend && uv run uvicorn app.main:app --port 8000 --reload
 ```
 
 In another terminal:
@@ -92,7 +123,7 @@ Open http://localhost:5173 (Vite proxies `/api` to the backend). If the API runs
 
 ```bash
 cd frontend && npm install && npm run build
-cd backend && uv run uvicorn paper_audit.main:app --port 8000 --reload
+cd backend && uv run uvicorn app.main:app --port 8000 --reload
 ```
 
 Open http://localhost:8000 and sign in. Without an API key you can still click
@@ -107,6 +138,48 @@ uv run pytest
 
 Tests use in-memory SQLite and a fake DeepSeek response, so they need neither MySQL nor an API key.
 
+## Deploy (example.com)
+
+Push to `main` runs [.github/workflows/deploy.yml](.github/workflows/deploy.yml): pytest → build `frontend/dist` → rsync to the server → `uv sync` + `alembic upgrade head` → restart.
+
+### One-time server setup
+
+On the Ubuntu host (same style as the other project; deploy user has **no sudo**):
+
+```bash
+# as root once
+sudo bash deploy/bootstrap_ubuntu.sh
+
+# as deploy user
+cp /path/to/app/.env.example /path/to/app/.env
+nano /path/to/app/.env   # SESSION_SECRET, DB_*, DEEPSEEK_API_KEY, SEED_*
+# after first rsync/sync of code + uv sync:
+pm2 start /path/to/app/deploy/pm2/ecosystem.config.js
+pm2 save
+```
+
+Point Cloudflare DNS for `example.com` at the server (proxied OK). Nginx listens on :80 and proxies to uvicorn on `127.0.0.1:8000`.
+
+### GitHub secrets (Environment: `production`)
+
+Reuse the other project’s SSH secrets; only path + restart differ:
+
+| Secret | Example |
+|---|---|
+| `DEPLOY_HOST` | same as the other project |
+| `DEPLOY_USER` | same as the other project (`<deploy-user>`) |
+| `DEPLOY_SSH_KEY` | same as the other project |
+| `DEPLOY_PATH` | `/path/to/app` |
+| `DEPLOY_PORT` | `22` (optional) |
+| `DEPLOY_RESTART_CMD` | `pm2 restart sorot` |
+
+After the first successful deploy, create the login user once (as `<deploy-user>`):
+
+```bash
+cd /path/to/app/backend
+uv run python -m app.seed
+```
+
 ## Notes
 
 - Each upload makes one DeepSeek request with the full paper text (JSON output mode, validated
@@ -119,7 +192,7 @@ Tests use in-memory SQLite and a fake DeepSeek response, so they need neither My
 
 ```
 backend/
-  paper_audit/   FastAPI package (JSON API under /api, serves frontend at /)
+  app/   FastAPI package (JSON API under /api, serves frontend at /)
   alembic/       database migrations
   tests/
   scripts/

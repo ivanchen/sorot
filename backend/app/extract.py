@@ -1,7 +1,7 @@
 """Ask DeepSeek for evidence-linked notes about one paper.
 
 The model only proposes claims and quotes. Whether a quote really exists in the
-paper is decided afterwards by paper_audit.verify, not by the model.
+paper is decided afterwards by app.verify, not by the model.
 
 DeepSeek's API is OpenAI-compatible, so we use the openai SDK with DeepSeek's
 base URL and JSON output mode, then validate the JSON with Pydantic.
@@ -11,7 +11,7 @@ References and trimming Related Work) so one request stays focused without a
 multi-pass merge that would multiply cost. If that still hits the output cap,
 we fall back to two column-group calls and merge.
 
-System prompts are user-overridable via paper_audit.ai_prompts (defaults live there).
+System prompts are user-overridable via app.ai_prompts (defaults live there).
 """
 
 import re
@@ -20,9 +20,9 @@ from typing import Literal
 import openai
 from pydantic import BaseModel, Field, ValidationError
 
-from paper_audit.ai_prompts import coerce_message_content, default_extraction_prompt
-from paper_audit.config import settings
-from paper_audit.pdf import ParsedParagraph
+from app.ai_prompts import coerce_message_content, default_extraction_prompt
+from app.config import settings
+from app.pdf import ParsedParagraph
 
 MAX_OUTPUT_TOKENS = 8192
 MAX_ATTEMPTS = 2

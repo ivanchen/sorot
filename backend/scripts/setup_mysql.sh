@@ -10,7 +10,7 @@ admin_user="${1:-root}"
 
 read -r db_user db_password db_host db_port db_name < <(uv run python - <<'PY'
 from sqlalchemy.engine import make_url
-from paper_audit.config import settings
+from app.config import settings
 url = make_url(settings.database_url)
 print(url.username, url.password, url.host or "localhost", url.port or 3306, url.database)
 PY
@@ -25,4 +25,4 @@ ALTER USER '$db_user'@'localhost' IDENTIFIED BY '$db_password';
 GRANT ALL PRIVILEGES ON \`$db_name\`.* TO '$db_user'@'localhost';
 FLUSH PRIVILEGES;
 SQL
-echo "Done. Next: uv run alembic upgrade head && uv run python -m paper_audit.seed"
+echo "Done. Next: uv run alembic upgrade head && uv run python -m app.seed"

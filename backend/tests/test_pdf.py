@@ -4,7 +4,7 @@ import pytest
 from reportlab.lib.pagesizes import letter
 from reportlab.pdfgen import canvas
 
-from paper_audit.pdf import PdfParseError, locate_quote_rects, parse_pdf
+from app.pdf import PdfParseError, locate_quote_rects, parse_pdf
 
 
 def make_pdf(pages: list[list[str]]) -> bytes:

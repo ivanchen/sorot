@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from paper_audit.screening import SCREENING_CATEGORIES, TRUSTED_VENUES
+from app.screening import SCREENING_CATEGORIES, TRUSTED_VENUES
 
 PROMPT_IDS = ("extraction", "completeness_review", "screening", "column_refresh")
 

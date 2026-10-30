@@ -1,6 +1,6 @@
-from paper_audit.columns import auto_column_summary, column_is_audited
-from paper_audit.export import review_csv
-from paper_audit.models import Claim
+from app.columns import auto_column_summary, column_is_audited
+from app.export import review_csv
+from app.models import Claim
 
 
 def test_auto_column_summary_joins_correct_only():

@@ -1,6 +1,6 @@
 """Build LLM / export text from a project's question fields."""
 
-from paper_audit.models import Project
+from app.models import Project
 
 QUESTION_SECTION_ORDER = ("why", "rq", "plan", "hyp", "validation", "falsify")
 
