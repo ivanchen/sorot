@@ -1,3 +1,5 @@
+import {Link} from "react-router-dom";
+
 export const SIDEBAR_PAGES = [
   {id: "project", label: "Your project"},
   {id: "add", label: "Add papers"},
@@ -43,6 +45,9 @@ export default function AppShell({
               {item.label}
             </button>
           ))}
+          <Link to="/settings/grokbot-api" className="sidebar-link">
+            Grokbot API
+          </Link>
         </nav>
         <main className="app-main">{children}</main>
       </div>

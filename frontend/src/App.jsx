@@ -6,6 +6,7 @@ import ProjectsView from "./views/ProjectsView.jsx";
 import ProjectWorkspace from "./views/ProjectWorkspace.jsx";
 import PaperAuditPage from "./pages/PaperAuditPage.jsx";
 import AiPromptSettingsPage from "./pages/AiPromptSettingsPage.jsx";
+import GrokbotApiSettingsPage from "./pages/GrokbotApiSettingsPage.jsx";
 
 export default function App() {
   const [username, setUsername] = useState("");
@@ -29,6 +30,10 @@ export default function App() {
       <Route path="/" element={<Navigate to="/projects" replace />} />
       <Route path="/projects" element={<ProjectsView username={username} onLogout={logout} />} />
       <Route path="/settings/ai-prompts" element={<AiPromptSettingsPage username={username} onLogout={logout} />} />
+      <Route
+        path="/settings/grokbot-api"
+        element={<GrokbotApiSettingsPage username={username} onLogout={logout} />}
+      />
       <Route path="/projects/:projectId" element={<ProjectWorkspace username={username} onLogout={logout} />} />
       <Route
         path="/projects/:projectId/papers/:paperId/audit"

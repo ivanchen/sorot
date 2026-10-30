@@ -78,6 +78,9 @@ export default function AiPromptSettingsPage({username, onLogout}) {
           <Link to="/projects" className="button">
             Projects
           </Link>
+          <Link to="/settings/grokbot-api" className="button">
+            Grokbot API
+          </Link>
           <button type="button" className="link" onClick={onLogout}>
             Sign out
           </button>

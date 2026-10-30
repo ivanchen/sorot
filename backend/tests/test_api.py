@@ -1,4 +1,5 @@
 import csv
+import hashlib
 import io
 from dataclasses import replace
 from types import SimpleNamespace
@@ -12,6 +13,7 @@ from app.gap_review import ColumnAssessment, CompletenessReview
 from app.extract import ExtractedClaim, Extraction
 from app import pdf_storage
 from app.pdf import ParsedParagraph
+from app.models import ApiKey
 from tests.conftest import login
 from tests.test_pdf import make_pdf
 
@@ -119,12 +121,12 @@ def test_upload_rejects_non_pdf(client):
     assert response.status_code == 422
 
 
-def test_grokbot_api_requires_configuration(client, monkeypatch):
+def test_grokbot_api_rejects_requests_without_a_valid_key(client, monkeypatch):
     monkeypatch.setattr(
-        auth, "settings", replace(auth.settings, grokbot_api_key=None, grokbot_username="alice")
+        auth, "settings", replace(auth.settings, grokbot_api_key=None, grokbot_username=None)
     )
     response = client.get("/api/grokbot/v1/projects")
-    assert response.status_code == 503
+    assert response.status_code == 401
 
 
 def test_grokbot_api_reads_own_library_and_uploads_papers(client, monkeypatch):
@@ -166,6 +168,43 @@ def test_grokbot_api_reads_own_library_and_uploads_papers(client, monkeypatch):
     assert added_response.status_code == 200
     assert added_response.json()["title"] == "Fake Paper"
     assert client.get(f"{route}/{bob_project['id']}/papers", headers=headers).status_code == 404
+
+
+def test_grokbot_key_settings_create_rotate_and_revoke(client, session_factory, monkeypatch):
+    monkeypatch.setattr(
+        auth, "settings", replace(auth.settings, grokbot_api_key=None, grokbot_username=None)
+    )
+    settings_path = "/api/integrations/grokbot/api-key"
+    projects_path = "/api/grokbot/v1/projects"
+    assert client.get(settings_path).status_code == 401
+
+    login(client, "alice")
+    assert client.get(settings_path).json()["active_key"] is None
+
+    first_key = client.post(settings_path).json()["api_key"]
+    first_headers = {"Authorization": f"Bearer {first_key}"}
+    assert first_key.startswith("sorot_grok_")
+    assert client.get(projects_path, headers=first_headers).status_code == 200
+    active_key = client.get(settings_path).json()["active_key"]
+    assert active_key["prefix"] == first_key[:16]
+    assert "api_key" not in active_key
+
+    with session_factory() as db:
+        stored_key = db.query(ApiKey).one()
+        assert stored_key.token_hash == hashlib.sha256(first_key.encode()).hexdigest()
+        assert stored_key.token_hash != first_key
+
+    second_key = client.post(settings_path).json()["api_key"]
+    assert client.get(projects_path, headers=first_headers).status_code == 401
+    assert client.get(
+        projects_path, headers={"Authorization": f"Bearer {second_key}"}
+    ).status_code == 200
+
+    assert client.delete(settings_path).json() == {"ok": True}
+    assert client.get(settings_path).json()["active_key"] is None
+    assert client.get(
+        projects_path, headers={"Authorization": f"Bearer {second_key}"}
+    ).status_code == 401
 
 
 def test_extraction_error_is_reported(client, monkeypatch):

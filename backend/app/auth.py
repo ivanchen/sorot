@@ -3,6 +3,7 @@
 import hashlib
 import hmac
 import secrets
+from datetime import datetime
 
 from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy import select
@@ -10,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.db import get_db
-from app.models import User
+from app.models import ApiKey, User
 
 SCRYPT_N = 2**14
 SCRYPT_R = 8
@@ -46,28 +47,33 @@ def current_user(request: Request, db: Session = Depends(get_db)) -> User:
 
 
 def grokbot_user(request: Request, db: Session = Depends(get_db)) -> User:
-    if not settings.grokbot_api_key or not settings.grokbot_username:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Grokbot API is not configured.",
-        )
-
     scheme, _, supplied_key = request.headers.get("authorization", "").partition(" ")
-    if (
-        scheme.lower() != "bearer"
-        or not supplied_key
-        or not hmac.compare_digest(supplied_key, settings.grokbot_api_key)
-    ):
+    if scheme.lower() != "bearer" or not supplied_key:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or missing bearer token.",
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    user = db.scalar(select(User).where(User.username == settings.grokbot_username))
-    if user is None:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Grokbot API user does not exist.",
-        )
-    return user
+    token_hash = hashlib.sha256(supplied_key.encode()).hexdigest()
+    api_key = db.scalar(
+        select(ApiKey).where(ApiKey.token_hash == token_hash, ApiKey.revoked_at.is_(None))
+    )
+    if api_key is not None:
+        return api_key.user
+
+    # Keep existing environment-configured integrations working during migration.
+    if (
+        settings.grokbot_api_key
+        and settings.grokbot_username
+        and hmac.compare_digest(supplied_key, settings.grokbot_api_key)
+    ):
+        user = db.scalar(select(User).where(User.username == settings.grokbot_username))
+        if user is not None:
+            return user
+
+    raise HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Invalid or missing bearer token.",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
