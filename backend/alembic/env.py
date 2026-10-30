@@ -14,9 +14,9 @@ config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-from paper_audit import models  # noqa: F401  (registers tables on Base.metadata)
-from paper_audit.config import settings
-from paper_audit.db import Base
+from app import models  # noqa: F401  (registers tables on Base.metadata)
+from app.config import settings
+from app.db import Base
 
 # DB URL is built from DB_* in .env (via settings), never from alembic.ini.
 # "%" must be escaped because the ini parser treats it as interpolation.

@@ -6,12 +6,12 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from paper_audit.auth import hash_password
-from paper_audit.db import Base, get_db
-from paper_audit.main import app
-from paper_audit.models import User
-from paper_audit import pdf_storage
-from paper_audit.screening import blank_screening, normalize_screening
+from app.auth import hash_password
+from app.db import Base, get_db
+from app.main import app
+from app.models import User
+from app import pdf_storage
+from app.screening import blank_screening, normalize_screening
 
 TEST_PASSWORD = "test-password-123"
 
@@ -33,7 +33,7 @@ def _no_live_screening_ai(monkeypatch):
     def fake_suggest(paragraphs, project_description, existing=None, **kwargs):
         return normalize_screening(existing) if existing else blank_screening()
 
-    monkeypatch.setattr("paper_audit.main.screening_extract.suggest_screening_or_blank", fake_suggest)
+    monkeypatch.setattr("app.main.screening_extract.suggest_screening_or_blank", fake_suggest)
 
 
 @pytest.fixture

@@ -1,9 +1,9 @@
 import csv
 import io
 
-from paper_audit import extract
-from paper_audit.audit_queue import claim_risk, is_low_risk_for_bulk
-from paper_audit.models import Claim
+from app import extract
+from app.audit_queue import claim_risk, is_low_risk_for_bulk
+from app.models import Claim
 from tests.conftest import login
 from tests.test_api import create_project, fake_run_extraction, upload
 
@@ -14,7 +14,7 @@ def _upload_two_papers(client, monkeypatch):
     def supported(pairs):
         return ["supported"] * len(pairs)
 
-    monkeypatch.setattr("paper_audit.claims.check_quote_support", supported)
+    monkeypatch.setattr("app.claims.check_quote_support", supported)
     login(client)
     project = create_project(client)
     first = upload(client, project["id"]).json()
@@ -130,7 +130,7 @@ def test_bulk_accept_empty_ids_rejected(client, monkeypatch):
 def test_export_labels_bulk_and_can_exclude(client, monkeypatch):
     monkeypatch.setattr(extract, "run_extraction", fake_run_extraction)
     monkeypatch.setattr(
-        "paper_audit.claims.check_quote_support",
+        "app.claims.check_quote_support",
         lambda pairs: ["supported"] * len(pairs),
     )
     login(client)

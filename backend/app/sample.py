@@ -4,8 +4,8 @@ Lets the audit flow run without an API key. Claim 5 cites a quote that
 does not exist in the text, to show what a fabricated note looks like.
 """
 
-from paper_audit.extract import ExtractedClaim, Extraction
-from paper_audit.pdf import ParsedParagraph
+from app.extract import ExtractedClaim, Extraction
+from app.pdf import ParsedParagraph
 
 SAMPLE_FILENAME = "sample-paper.pdf"
 

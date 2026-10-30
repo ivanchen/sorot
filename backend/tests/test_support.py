@@ -1,10 +1,10 @@
 from dataclasses import replace
 from types import SimpleNamespace
 
-from paper_audit import support
-from paper_audit.claims import apply_quote_support, claim_from_extracted
-from paper_audit.extract import ExtractedClaim
-from paper_audit.support import check_quote_support
+from app import support
+from app.claims import apply_quote_support, claim_from_extracted
+from app.extract import ExtractedClaim
+from app.support import check_quote_support
 
 
 def test_check_quote_support_unchecked_without_api_key(monkeypatch):
@@ -72,7 +72,7 @@ def test_check_quote_support_api_failure_degrades(monkeypatch):
 
 
 def test_apply_quote_support_marks_not_found_unsupported(monkeypatch):
-    import paper_audit.claims as claims_mod
+    import app.claims as claims_mod
 
     monkeypatch.setattr(
         claims_mod, "check_quote_support", lambda pairs: ["supported"] * len(pairs)

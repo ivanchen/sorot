@@ -1,4 +1,4 @@
-from paper_audit.ai_prompts import apply_prompt_placeholders, system_prompt_for
+from app.ai_prompts import apply_prompt_placeholders, system_prompt_for
 
 
 def test_custom_prompt_with_json_braces_does_not_use_str_format():

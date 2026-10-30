@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from paper_audit.config import PROJECT_ROOT
+from app.config import PROJECT_ROOT
 
 PDF_DIR = PROJECT_ROOT / "data" / "pdfs"
 

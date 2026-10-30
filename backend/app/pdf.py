@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 import pymupdf
 
-from paper_audit.textclean import clean_text
+from app.textclean import clean_text
 
 MIN_PARAGRAPH_CHARACTERS = 3
 SEARCH_FLAGS = pymupdf.TEXT_DEHYPHENATE | pymupdf.TEXT_PRESERVE_LIGATURES

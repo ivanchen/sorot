@@ -7,7 +7,7 @@ from urllib.parse import quote_plus
 
 from dotenv import load_dotenv
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]  # …/backend/paper_audit → repo root
+PROJECT_ROOT = Path(__file__).resolve().parents[2]  # …/backend/app → repo root
 load_dotenv(PROJECT_ROOT / ".env")
 
 _DIALECTS = {
@@ -38,6 +38,8 @@ class Settings:
     session_secret: str
     seed_username: str | None
     seed_password: str | None
+    grokbot_api_key: str | None
+    grokbot_username: str | None
     deepseek_api_key: str | None
     deepseek_model: str
     deepseek_base_url: str
@@ -49,6 +51,8 @@ def load_settings() -> Settings:
         session_secret=os.environ.get("SESSION_SECRET", "dev-only-change-me"),
         seed_username=os.environ.get("SEED_USERNAME"),
         seed_password=os.environ.get("SEED_PASSWORD"),
+        grokbot_api_key=os.environ.get("GROKBOT_API_KEY") or None,
+        grokbot_username=os.environ.get("GROKBOT_USERNAME") or None,
         deepseek_api_key=os.environ.get("DEEPSEEK_API_KEY") or None,
         deepseek_model=os.environ.get("DEEPSEEK_MODEL", "deepseek-chat"),
         deepseek_base_url=os.environ.get("DEEPSEEK_BASE_URL", "https://api.deepseek.com"),

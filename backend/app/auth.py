@@ -5,10 +5,12 @@ import hmac
 import secrets
 
 from fastapi import Depends, HTTPException, Request, status
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from paper_audit.db import get_db
-from paper_audit.models import User
+from app.config import settings
+from app.db import get_db
+from app.models import User
 
 SCRYPT_N = 2**14
 SCRYPT_R = 8
@@ -40,4 +42,32 @@ def current_user(request: Request, db: Session = Depends(get_db)) -> User:
     user = db.get(User, user_id) if user_id is not None else None
     if user is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not logged in")
+    return user
+
+
+def grokbot_user(request: Request, db: Session = Depends(get_db)) -> User:
+    if not settings.grokbot_api_key or not settings.grokbot_username:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Grokbot API is not configured.",
+        )
+
+    scheme, _, supplied_key = request.headers.get("authorization", "").partition(" ")
+    if (
+        scheme.lower() != "bearer"
+        or not supplied_key
+        or not hmac.compare_digest(supplied_key, settings.grokbot_api_key)
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or missing bearer token.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    user = db.scalar(select(User).where(User.username == settings.grokbot_username))
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Grokbot API user does not exist.",
+        )
     return user

@@ -8,7 +8,7 @@ not appear in its quote (a common way summaries go wrong).
 import re
 from dataclasses import dataclass, field
 
-from paper_audit.textclean import clean_text
+from app.textclean import clean_text
 
 PARAGRAPH_SEPARATOR = " "
 NUMBER_PATTERN = re.compile(r"\d+(?:[.,]\d+)*%?")

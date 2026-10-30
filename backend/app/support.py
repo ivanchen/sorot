@@ -16,7 +16,7 @@ from typing import Literal
 import openai
 from pydantic import BaseModel, ValidationError
 
-from paper_audit.config import settings
+from app.config import settings
 
 logger = logging.getLogger(__name__)
 

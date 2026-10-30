@@ -11,14 +11,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 from starlette.middleware.sessions import SessionMiddleware
 
-from paper_audit import extract, sample
-from paper_audit.audit_queue import (
+from app import extract, sample
+from app.audit_queue import (
     is_low_risk_for_bulk,
     low_risk_candidates,
     overall_progress,
     unaudited_claims,
 )
-from paper_audit.claims import (
+from app.claims import (
     apply_quote_support,
     claim_from_extracted,
     preserve_ai_original_if_needed,
@@ -26,20 +26,20 @@ from paper_audit.claims import (
     sync_relevance_reason_from_so_what,
     sync_so_what_from_relevance_reason,
 )
-from paper_audit.columns import merged_column_summaries, summaries_from_correct_claims
-from paper_audit import gap_review
-from paper_audit.auth import current_user, verify_password
-from paper_audit.config import settings
-from paper_audit.db import get_db
-from paper_audit.export import paper_markdown, review_csv, review_markdown
-from paper_audit.models import COLUMN_NAMES, VERDICTS, Claim, Paper, Paragraph, Project, User
-from paper_audit import pdf_storage
-from paper_audit.pdf import ParsedParagraph, PdfParseError, parse_pdf
-from paper_audit.project_prompt import blank_question, compose_project_prompt
-from paper_audit.projects import lock_question, normalize_question, update_question
-from paper_audit import column_extract, screening_extract
-from paper_audit.ai_prompts import PROMPT_IDS, prompts_catalog, system_prompt_for
-from paper_audit.screening import is_discarded, merge_screening_update, normalize_screening, screening_options
+from app.columns import merged_column_summaries, summaries_from_correct_claims
+from app import gap_review
+from app.auth import current_user, grokbot_user, verify_password
+from app.config import settings
+from app.db import get_db
+from app.export import paper_markdown, review_csv, review_markdown
+from app.models import COLUMN_NAMES, VERDICTS, Claim, Paper, Paragraph, Project, User
+from app import pdf_storage
+from app.pdf import ParsedParagraph, PdfParseError, parse_pdf
+from app.project_prompt import blank_question, compose_project_prompt
+from app.projects import lock_question, normalize_question, update_question
+from app import column_extract, screening_extract
+from app.ai_prompts import PROMPT_IDS, prompts_catalog, system_prompt_for
+from app.screening import is_discarded, merge_screening_update, normalize_screening, screening_options
 
 FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024
@@ -309,6 +309,29 @@ def save_paper(
     return paper
 
 
+def extract_and_save_pdf(
+    db: Session, user: User, project: Project, file: UploadFile
+) -> dict:
+    pdf_bytes = file.file.read(MAX_UPLOAD_BYTES + 1)
+    if len(pdf_bytes) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="PDF is larger than 50 MB")
+    try:
+        paragraphs = parse_pdf(pdf_bytes)
+    except PdfParseError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    try:
+        extraction = extract.run_extraction(
+            paragraphs,
+            compose_project_prompt(project),
+            system_prompt=system_prompt_for(user.ai_prompts, "extraction"),
+        )
+    except extract.ExtractionError as error:
+        raise HTTPException(status_code=502, detail=str(error)) from error
+    return paper_detail(
+        save_paper(db, user, project, file.filename or "paper.pdf", paragraphs, extraction, pdf_bytes)
+    )
+
+
 def delete_project_papers(db: Session, project: Project) -> None:
     for paper in list(project.papers):
         pdf_storage.delete_pdf(paper.id)
@@ -465,6 +488,43 @@ def post_lock_question(
 # ---------- papers (nested) ----------
 
 
+@app.get("/api/grokbot/v1/projects")
+def grokbot_list_projects(
+    user: User = Depends(grokbot_user), db: Session = Depends(get_db)
+) -> list[dict]:
+    projects = list(
+        db.scalars(
+            select(Project)
+            .where(Project.user_id == user.id)
+            .options(selectinload(Project.papers).selectinload(Paper.claims))
+            .order_by(Project.updated_at.desc(), Project.id.desc())
+        )
+    )
+    return [project_summary(project) for project in projects]
+
+
+@app.get("/api/grokbot/v1/projects/{project_id}/papers")
+def grokbot_list_project_papers(
+    project_id: int, user: User = Depends(grokbot_user), db: Session = Depends(get_db)
+) -> dict:
+    project = owned_project(db, user, project_id)
+    return {
+        "project": project_detail(project),
+        "papers": [paper_detail(paper) for paper in project_papers(db, project)],
+    }
+
+
+@app.post("/api/grokbot/v1/projects/{project_id}/papers")
+def grokbot_upload_paper(
+    project_id: int,
+    file: UploadFile = File(...),
+    user: User = Depends(grokbot_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    project = owned_project(db, user, project_id)
+    return extract_and_save_pdf(db, user, project, file)
+
+
 @app.get("/api/projects/{project_id}/papers")
 def list_papers(project_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)) -> list[dict]:
     project = owned_project(db, user, project_id)
@@ -479,23 +539,7 @@ def upload_paper(
     db: Session = Depends(get_db),
 ) -> dict:
     project = owned_project(db, user, project_id)
-    pdf_bytes = file.file.read(MAX_UPLOAD_BYTES + 1)
-    if len(pdf_bytes) > MAX_UPLOAD_BYTES:
-        raise HTTPException(status_code=413, detail="PDF is larger than 50 MB")
-    try:
-        paragraphs = parse_pdf(pdf_bytes)
-    except PdfParseError as error:
-        raise HTTPException(status_code=422, detail=str(error)) from error
-    prompt = compose_project_prompt(project)
-    try:
-        extraction = extract.run_extraction(
-            paragraphs, prompt, system_prompt=system_prompt_for(user.ai_prompts, "extraction")
-        )
-    except extract.ExtractionError as error:
-        raise HTTPException(status_code=502, detail=str(error)) from error
-    return paper_detail(
-        save_paper(db, user, project, file.filename or "paper.pdf", paragraphs, extraction, pdf_bytes=pdf_bytes)
-    )
+    return extract_and_save_pdf(db, user, project, file)
 
 
 @app.post("/api/projects/{project_id}/papers/sample")

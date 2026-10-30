@@ -1,0 +1,25 @@
+[Unit]
+Description=Sorot paper-audit API (uvicorn)
+After=network.target mysql.service mariadb.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Optional alternative to PM2. Prefer PM2 for deploys (no sudo).
+# Must match DEPLOY_USER (owns /var/www/sorot and .venv).
+User=deploy
+Group=deploy
+WorkingDirectory=/var/www/sorot/backend
+EnvironmentFile=-/var/www/sorot/.env
+# uv sync creates backend/.venv; app loads repo-root .env via dotenv.
+ExecStart=/var/www/sorot/backend/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8140
+Restart=on-failure
+RestartSec=5
+TimeoutStartSec=60
+
+# Soft hardening
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

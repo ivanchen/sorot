@@ -1,0 +1,133 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-sorot-production
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version-file: backend/.python-version
+
+      - name: Install dependencies
+        run: uv sync --group dev
+
+      - name: Run tests
+        run: uv run pytest -q
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Build frontend
+        working-directory: frontend
+        run: npm run build
+
+      - uses: webfactory/ssh-agent@v0.10.0
+        with:
+          ssh-private-key: ${{ secrets.DEPLOY_SSH_KEY }}
+
+      - name: Add host to known_hosts
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT != '' && secrets.DEPLOY_PORT || 22 }}
+        run: ssh-keyscan -p "$DEPLOY_PORT" "$DEPLOY_HOST" >> ~/.ssh/known_hosts
+
+      - name: Verify SSH login
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT != '' && secrets.DEPLOY_PORT || 22 }}
+        run: ssh -p "$DEPLOY_PORT" -o BatchMode=yes "$DEPLOY_USER@$DEPLOY_HOST" "echo deploy-ssh-ok"
+
+      - name: Rsync app to server
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT != '' && secrets.DEPLOY_PORT || 22 }}
+        run: |
+          set -euo pipefail
+          REMOTE_PATH="${DEPLOY_PATH%/}"
+          ssh -p "$DEPLOY_PORT" "$DEPLOY_USER@$DEPLOY_HOST" "mkdir -p '$REMOTE_PATH/frontend' '$REMOTE_PATH/backend' '$REMOTE_PATH/deploy'"
+          rsync -avzr --delete \
+            -e "ssh -p ${DEPLOY_PORT}" \
+            --exclude .venv \
+            --exclude .env \
+            --exclude __pycache__ \
+            --exclude '*.pyc' \
+            --exclude .pytest_cache \
+            --exclude tests \
+            backend/ "${DEPLOY_USER}@${DEPLOY_HOST}:${REMOTE_PATH}/backend/"
+          rsync -avzr --delete \
+            -e "ssh -p ${DEPLOY_PORT}" \
+            frontend/dist/ "${DEPLOY_USER}@${DEPLOY_HOST}:${REMOTE_PATH}/frontend/dist/"
+          rsync -avzr \
+            -e "ssh -p ${DEPLOY_PORT}" \
+            deploy/ "${DEPLOY_USER}@${DEPLOY_HOST}:${REMOTE_PATH}/deploy/"
+          # Keep a root .env.example for operators; never overwrite .env.
+          scp -P "$DEPLOY_PORT" .env.example "${DEPLOY_USER}@${DEPLOY_HOST}:${REMOTE_PATH}/.env.example"
+
+      - name: Sync deps, migrate, restart
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT != '' && secrets.DEPLOY_PORT || 22 }}
+          DEPLOY_RESTART_CMD: ${{ secrets.DEPLOY_RESTART_CMD }}
+        run: |
+          set -euo pipefail
+          REMOTE_PATH="${DEPLOY_PATH%/}"
+          ssh -p "$DEPLOY_PORT" "$DEPLOY_USER@$DEPLOY_HOST" bash -s <<EOF
+          set -euo pipefail
+          cd "$REMOTE_PATH"
+          if [ ! -f .env ]; then
+            echo "Missing $REMOTE_PATH/.env — copy .env.example and fill secrets on the server first."
+            exit 1
+          fi
+          if ! command -v uv >/dev/null 2>&1; then
+            echo "uv not found on PATH. Install with: curl -LsSf https://astral.sh/uv/install.sh | sh"
+            exit 1
+          fi
+          cd "$REMOTE_PATH/backend"
+          uv sync --no-dev
+          uv run alembic upgrade head
+          if [ -n "${DEPLOY_RESTART_CMD}" ]; then
+            if ! eval "${DEPLOY_RESTART_CMD}"; then
+              echo "Restart failed. Example: DEPLOY_RESTART_CMD='pm2 restart sorot'"
+              exit 1
+            fi
+          else
+            echo "DEPLOY_RESTART_CMD is empty; skipped process restart."
+          fi
+          EOF

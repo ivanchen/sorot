@@ -1,16 +1,16 @@
 """Create or update the login account from SEED_USERNAME / SEED_PASSWORD.
 
-Usage: uv run python -m paper_audit.seed
+Usage: uv run python -m app.seed
 """
 
 import sys
 
 from sqlalchemy import select
 
-from paper_audit.auth import hash_password
-from paper_audit.config import settings
-from paper_audit.db import SessionLocal
-from paper_audit.models import User
+from app.auth import hash_password
+from app.config import settings
+from app.db import SessionLocal
+from app.models import User
 
 
 def seed_user(username: str, password: str) -> str:

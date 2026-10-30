@@ -1,4 +1,4 @@
-from paper_audit.auth import hash_password, verify_password
+from app.auth import hash_password, verify_password
 from tests.conftest import TEST_PASSWORD, login
 
 

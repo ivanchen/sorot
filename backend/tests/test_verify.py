@@ -1,5 +1,5 @@
-from paper_audit.textclean import clean_text
-from paper_audit.verify import find_number_warnings, locate_quote
+from app.textclean import clean_text
+from app.verify import find_number_warnings, locate_quote
 
 PARAGRAPHS = [
     "We ran a qualitative study with 8 participants.",
