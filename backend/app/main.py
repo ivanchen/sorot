@@ -42,6 +42,31 @@ from app.projects import lock_question, normalize_question, update_question
 from app import column_extract, screening_extract
 from app.ai_prompts import PROMPT_IDS, prompts_catalog, system_prompt_for
 from app.screening import is_discarded, merge_screening_update, normalize_screening, screening_options
+from app.grokbot_write import (
+    BULK_MAX_ITEMS,
+    ORIGIN_GROKBOT_SUGGESTION,
+    GrokbotWriteError,
+    accept_claim_suggestion,
+    accept_new_claim_suggestion,
+    accept_screening_suggestion,
+    apply_claim_audit,
+    apply_screening_suggestion,
+    audit_progress as grokbot_audit_progress_counts,
+    check_rate_limit,
+    clear_claim_grokbot_suggestion,
+    clear_screening_suggestion,
+    completeness_checklist_for,
+    create_claim_suggestions,
+    is_ai_pending_review,
+    is_pending_claim_suggestion,
+    new_batch_id,
+    reject_claim_suggestion,
+    reject_new_claim_suggestion,
+    reject_screening_suggestion,
+    set_project_completeness_checklist,
+    so_what_text,
+    undo_claim_suggestions,
+)
 
 FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024
@@ -119,10 +144,87 @@ class BulkUndoRequest(BaseModel):
     claim_ids: list[int] | None = None
 
 
+class GrokbotEvidenceItem(BaseModel):
+    paragraph: int
+    page: int | None = None
+    quote: str
+
+
+class GrokbotClaimAuditBody(BaseModel):
+    verdict: str
+    evidence: list[GrokbotEvidenceItem] | None = None
+    note: str | None = None
+    suggested_text: str | None = None
+    column_flag: str | None = None
+
+
+class GrokbotBulkClaimAuditItem(GrokbotClaimAuditBody):
+    paper_id: int
+    claim_id: int
+
+
+class GrokbotBulkClaimAuditBody(BaseModel):
+    items: list[GrokbotBulkClaimAuditItem]
+
+
+class GrokbotBatchUndoBody(BaseModel):
+    batch_id: str
+
+
+class GrokbotScreeningSuggestionBody(BaseModel):
+    decision: str
+    relevance: int | None = None
+    reason: str = ""
+    evidence: list[GrokbotEvidenceItem] | None = None
+
+
+class GrokbotBulkScreeningItem(GrokbotScreeningSuggestionBody):
+    paper_id: int
+
+
+class GrokbotBulkScreeningBody(BaseModel):
+    items: list[GrokbotBulkScreeningItem]
+
+
+class ClaimAiAcceptBody(BaseModel):
+    verdict: str | None = None
+    apply_suggested_text: bool = False
+
+
+class RankingItem(BaseModel):
+    paper_id: int
+    review_rank: int | None = None
+    closeness_pct: int | None = None
+    closeness_rationale: str | None = None
+
+
+class RankingsUpdateBody(BaseModel):
+    items: list[RankingItem]
+
+
+class GrokbotClaimSuggestionItem(BaseModel):
+    column: str
+    kind: str = "extract"
+    text: str
+    evidence: list[GrokbotEvidenceItem] | None = None
+    reason: str | None = None
+    checklist_item: str | None = None
+
+
+class GrokbotClaimSuggestionsBody(BaseModel):
+    items: list[GrokbotClaimSuggestionItem]
+
+
+class CompletenessChecklistUpdateBody(BaseModel):
+    completeness_checklist: dict[str, list[str]]
+
+
 # ---------- serialization ----------
 
 
 def claim_to_dict(claim: Claim) -> dict:
+    suggestion = claim.ai_suggestion if isinstance(claim.ai_suggestion, dict) else None
+    pending_suggestion = is_pending_claim_suggestion(claim)
     return {
         "id": claim.id,
         "paper_id": claim.paper_id,
@@ -140,7 +242,19 @@ def claim_to_dict(claim: Claim) -> dict:
         "number_warnings": claim.number_warnings,
         "verdict": claim.verdict,
         "verdict_source": claim.verdict_source,
+        "ai_suggestion": suggestion,
+        "suggested_by": (suggestion or {}).get("suggested_by"),
+        "suggested_at": (suggestion or {}).get("suggested_at"),
+        "batch_id": (suggestion or {}).get("batch_id"),
         "origin": claim.origin,
+        "ai_pending_review": is_ai_pending_review(claim),
+        "status_label": (
+            "AI-suggested, pending review"
+            if pending_suggestion
+            else "AI-audited, pending review"
+            if claim.verdict_source == "grokbot"
+            else None
+        ),
     }
 
 
@@ -156,26 +270,42 @@ def queue_item_dict(paper: Paper, claim: Claim, risk_score: int, reasons: list[s
 
 
 def paper_summary(paper: Paper) -> dict:
-    audited = sum(1 for claim in paper.claims if claim.verdict)
-    bulk_accepted = sum(1 for claim in paper.claims if claim.verdict_source == "bulk")
+    countable = [claim for claim in paper.claims if claim.origin != ORIGIN_GROKBOT_SUGGESTION]
+    human_or_bulk = sum(
+        1 for claim in countable if claim.verdict and claim.verdict_source != "grokbot"
+    )
+    ai_pending = sum(1 for claim in paper.claims if is_ai_pending_review(claim))
+    unaudited = sum(
+        1 for claim in countable if claim.verdict is None and not is_ai_pending_review(claim)
+    )
+    bulk_accepted = sum(1 for claim in countable if claim.verdict_source == "bulk")
+    screening = normalize_screening(paper.screening)
     return {
         "id": paper.id,
         "filename": paper.filename,
         "title": paper.title,
         "authors": paper.authors,
         "year": paper.year,
-        "claim_count": len(paper.claims),
-        "audited_count": audited,
-        "unaudited_count": len(paper.claims) - audited,
-        "correct_count": sum(1 for claim in paper.claims if claim.verdict == "correct"),
+        "claim_count": len(countable),
+        "audited_count": human_or_bulk,
+        "unaudited_count": unaudited,
+        "ai_pending_review_count": ai_pending,
+        "correct_count": sum(
+            1
+            for claim in countable
+            if claim.verdict == "correct" and claim.verdict_source != "grokbot"
+        ),
         "bulk_accepted_count": bulk_accepted,
         "human_correct_count": sum(
             1
-            for claim in paper.claims
-            if claim.verdict == "correct" and claim.verdict_source != "bulk"
+            for claim in countable
+            if claim.verdict == "correct" and claim.verdict_source not in ("bulk", "grokbot")
         ),
-        "not_found_count": sum(1 for claim in paper.claims if claim.verification_status == "not_found"),
-        "screening": normalize_screening(paper.screening),
+        "not_found_count": sum(1 for claim in countable if claim.verification_status == "not_found"),
+        "screening": screening,
+        "review_rank": paper.review_rank,
+        "closeness_pct": paper.closeness_pct,
+        "closeness_rationale": paper.closeness_rationale,
         "created_at": paper.created_at.isoformat(),
     }
 
@@ -199,7 +329,10 @@ def project_summary(project: Project) -> dict:
     for paper in papers:
         if is_discarded(paper.screening):
             continue
-        if paper.claims and all(claim.verdict for claim in paper.claims):
+        countable = [c for c in paper.claims if c.origin != ORIGIN_GROKBOT_SUGGESTION]
+        if countable and all(
+            claim.verdict and claim.verdict_source != "grokbot" for claim in countable
+        ) and not any(is_ai_pending_review(claim) for claim in paper.claims):
             audited_papers += 1
     q = normalize_question(project.question)
     return {
@@ -218,6 +351,9 @@ def project_detail(project: Project) -> dict:
     return {
         **project_summary(project),
         "question": q,
+        "settings": {
+            "completeness_checklist": completeness_checklist_for(project),
+        },
     }
 
 
@@ -255,6 +391,45 @@ def project_papers(db: Session, project: Project) -> list[Paper]:
             .order_by(Paper.created_at, Paper.id)
         )
     )
+
+
+def owned_claim(db: Session, user: User, project_id: int, claim_id: int) -> tuple[Paper, Claim]:
+    claim = db.scalar(
+        select(Claim)
+        .join(Paper)
+        .where(
+            Claim.id == claim_id,
+            Paper.project_id == project_id,
+            Paper.user_id == user.id,
+        )
+        .options(selectinload(Claim.paper).selectinload(Paper.paragraphs))
+    )
+    if claim is None:
+        raise HTTPException(status_code=404, detail="Claim not found")
+    paper = claim.paper
+    return paper, claim
+
+
+def _apply_rankings(db: Session, user: User, project_id: int, body: RankingsUpdateBody) -> dict:
+    owned_project(db, user, project_id)
+    updated = []
+    for item in body.items:
+        paper = owned_paper(db, user, project_id, item.paper_id)
+        if item.review_rank is not None and item.review_rank < 1:
+            raise HTTPException(status_code=422, detail="review_rank must be >= 1")
+        if item.closeness_pct is not None and not (0 <= item.closeness_pct <= 100):
+            raise HTTPException(status_code=422, detail="closeness_pct must be 0–100")
+        if item.review_rank is not None:
+            paper.review_rank = item.review_rank
+        if item.closeness_pct is not None:
+            paper.closeness_pct = item.closeness_pct
+        if item.closeness_rationale is not None:
+            paper.closeness_rationale = item.closeness_rationale[:4000]
+        elif paper.closeness_rationale is None:
+            paper.closeness_rationale = so_what_text(paper)[:4000] or None
+        updated.append(paper_summary(paper))
+    db.commit()
+    return {"papers": updated}
 
 
 def apply_highlight_rects(paper: Paper, pdf_bytes: bytes) -> None:
@@ -460,7 +635,7 @@ def create_project(
     body: ProjectCreateRequest, user: User = Depends(current_user), db: Session = Depends(get_db)
 ) -> dict:
     title = (body.title or "Untitled project").strip()[:255] or "Untitled project"
-    project = Project(user_id=user.id, title=title, question=blank_question())
+    project = Project(user_id=user.id, title=title, question=blank_question(), settings={})
     db.add(project)
     db.commit()
     project = owned_project(db, user, project.id)
@@ -531,10 +706,27 @@ def post_lock_question(
 # ---------- papers (nested) ----------
 
 
+def _grokbot_rate(request: Request, user: User) -> None:
+    key = request.headers.get("authorization") or f"user:{user.id}"
+    try:
+        check_rate_limit(key[-48:])
+    except GrokbotWriteError as error:
+        raise HTTPException(status_code=error.status_code, detail=error.detail) from error
+
+
+def _evidence_dicts(items: list[GrokbotEvidenceItem] | None) -> list[dict] | None:
+    if items is None:
+        return None
+    return [item.model_dump() for item in items]
+
+
 @app.get("/api/grokbot/v1/projects")
 def grokbot_list_projects(
-    user: User = Depends(grokbot_user), db: Session = Depends(get_db)
+    request: Request,
+    user: User = Depends(grokbot_user),
+    db: Session = Depends(get_db),
 ) -> list[dict]:
+    _grokbot_rate(request, user)
     projects = list(
         db.scalars(
             select(Project)
@@ -548,24 +740,317 @@ def grokbot_list_projects(
 
 @app.get("/api/grokbot/v1/projects/{project_id}/papers")
 def grokbot_list_project_papers(
-    project_id: int, user: User = Depends(grokbot_user), db: Session = Depends(get_db)
+    project_id: int,
+    request: Request,
+    fields: str | None = None,
+    user: User = Depends(grokbot_user),
+    db: Session = Depends(get_db),
 ) -> dict:
+    _grokbot_rate(request, user)
     project = owned_project(db, user, project_id)
+    papers = project_papers(db, project)
+    if fields == "summary":
+        return {
+            "project": project_detail(project),
+            "papers": [paper_summary(paper) for paper in papers],
+        }
     return {
         "project": project_detail(project),
-        "papers": [paper_detail(paper) for paper in project_papers(db, project)],
+        "papers": [paper_detail(paper) for paper in papers],
     }
+
+
+@app.get("/api/grokbot/v1/projects/{project_id}/papers/{paper_id}")
+def grokbot_get_paper(
+    project_id: int,
+    paper_id: int,
+    request: Request,
+    user: User = Depends(grokbot_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    _grokbot_rate(request, user)
+    return paper_detail(owned_paper(db, user, project_id, paper_id))
+
+
+@app.get("/api/grokbot/v1/projects/{project_id}/audit/progress")
+def grokbot_audit_progress(
+    project_id: int,
+    request: Request,
+    user: User = Depends(grokbot_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    _grokbot_rate(request, user)
+    project = owned_project(db, user, project_id)
+    return grokbot_audit_progress_counts(project_papers(db, project))
 
 
 @app.post("/api/grokbot/v1/projects/{project_id}/papers")
 def grokbot_upload_paper(
     project_id: int,
+    request: Request,
     file: UploadFile = File(...),
     user: User = Depends(grokbot_user),
     db: Session = Depends(get_db),
 ) -> dict:
+    _grokbot_rate(request, user)
     project = owned_project(db, user, project_id)
     return extract_and_save_pdf(db, user, project, file)
+
+
+@app.patch("/api/grokbot/v1/projects/{project_id}/papers/{paper_id}/claims/{claim_id}/audit")
+def grokbot_claim_audit(
+    project_id: int,
+    paper_id: int,
+    claim_id: int,
+    body: GrokbotClaimAuditBody,
+    request: Request,
+    user: User = Depends(grokbot_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    _grokbot_rate(request, user)
+    paper = owned_paper(db, user, project_id, paper_id)
+    claim = next((c for c in paper.claims if c.id == claim_id), None)
+    if claim is None:
+        raise HTTPException(status_code=404, detail="Claim not found")
+    batch_id = new_batch_id()
+    try:
+        apply_claim_audit(
+            claim,
+            paper,
+            verdict=body.verdict,
+            evidence=_evidence_dicts(body.evidence),
+            note=body.note,
+            suggested_text=body.suggested_text,
+            column_flag=body.column_flag,
+            batch_id=batch_id,
+        )
+    except GrokbotWriteError as error:
+        raise HTTPException(status_code=error.status_code, detail=error.detail) from error
+    db.commit()
+    paper = owned_paper(db, user, project_id, paper_id)
+    claim = next(c for c in paper.claims if c.id == claim_id)
+    return claim_to_dict(claim)
+
+
+@app.post("/api/grokbot/v1/projects/{project_id}/claims/bulk-audit")
+def grokbot_bulk_claim_audit(
+    project_id: int,
+    body: GrokbotBulkClaimAuditBody,
+    request: Request,
+    user: User = Depends(grokbot_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    _grokbot_rate(request, user)
+    if len(body.items) > BULK_MAX_ITEMS:
+        raise HTTPException(status_code=422, detail=f"Bulk max is {BULK_MAX_ITEMS} items")
+    owned_project(db, user, project_id)
+    batch_id = new_batch_id()
+    updated = 0
+    errors: list[dict] = []
+    for item in body.items:
+        try:
+            paper = owned_paper(db, user, project_id, item.paper_id)
+            claim = next((c for c in paper.claims if c.id == item.claim_id), None)
+            if claim is None:
+                raise GrokbotWriteError("Claim not found", status_code=404)
+            apply_claim_audit(
+                claim,
+                paper,
+                verdict=item.verdict,
+                evidence=_evidence_dicts(item.evidence),
+                note=item.note,
+                suggested_text=item.suggested_text,
+                column_flag=item.column_flag,
+                batch_id=batch_id,
+            )
+            updated += 1
+        except HTTPException as error:
+            errors.append({"claim_id": item.claim_id, "detail": error.detail})
+        except GrokbotWriteError as error:
+            errors.append({"claim_id": item.claim_id, "detail": error.detail})
+    db.commit()
+    return {"batch_id": batch_id, "updated": updated, "errors": errors}
+
+
+@app.post("/api/grokbot/v1/projects/{project_id}/claims/bulk-audit/undo")
+def grokbot_bulk_claim_audit_undo(
+    project_id: int,
+    body: GrokbotBatchUndoBody,
+    request: Request,
+    user: User = Depends(grokbot_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    _grokbot_rate(request, user)
+    project = owned_project(db, user, project_id)
+    cleared = 0
+    for paper in project_papers(db, project):
+        for claim in paper.claims:
+            if clear_claim_grokbot_suggestion(claim, batch_id=body.batch_id):
+                cleared += 1
+    db.commit()
+    return {"batch_id": body.batch_id, "cleared": cleared}
+
+
+@app.put("/api/grokbot/v1/projects/{project_id}/papers/{paper_id}/screening-suggestion")
+def grokbot_put_screening_suggestion(
+    project_id: int,
+    paper_id: int,
+    body: GrokbotScreeningSuggestionBody,
+    request: Request,
+    user: User = Depends(grokbot_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    _grokbot_rate(request, user)
+    paper = owned_paper(db, user, project_id, paper_id)
+    batch_id = new_batch_id()
+    try:
+        suggestion = apply_screening_suggestion(
+            paper,
+            decision=body.decision,
+            relevance=body.relevance,
+            reason=body.reason,
+            evidence=_evidence_dicts(body.evidence),
+            batch_id=batch_id,
+        )
+    except GrokbotWriteError as error:
+        raise HTTPException(status_code=error.status_code, detail=error.detail) from error
+    db.commit()
+    return {"screening": normalize_screening(paper.screening), "ai_suggestion": suggestion}
+
+
+@app.delete("/api/grokbot/v1/projects/{project_id}/papers/{paper_id}/screening-suggestion")
+def grokbot_delete_screening_suggestion(
+    project_id: int,
+    paper_id: int,
+    request: Request,
+    user: User = Depends(grokbot_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    _grokbot_rate(request, user)
+    paper = owned_paper(db, user, project_id, paper_id)
+    clear_screening_suggestion(paper)
+    db.commit()
+    return {"screening": normalize_screening(paper.screening)}
+
+
+@app.post("/api/grokbot/v1/projects/{project_id}/screening-suggestion/bulk")
+def grokbot_bulk_screening_suggestion(
+    project_id: int,
+    body: GrokbotBulkScreeningBody,
+    request: Request,
+    user: User = Depends(grokbot_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    _grokbot_rate(request, user)
+    if len(body.items) > BULK_MAX_ITEMS:
+        raise HTTPException(status_code=422, detail=f"Bulk max is {BULK_MAX_ITEMS} items")
+    owned_project(db, user, project_id)
+    batch_id = new_batch_id()
+    updated = 0
+    errors: list[dict] = []
+    for item in body.items:
+        try:
+            paper = owned_paper(db, user, project_id, item.paper_id)
+            apply_screening_suggestion(
+                paper,
+                decision=item.decision,
+                relevance=item.relevance,
+                reason=item.reason,
+                evidence=_evidence_dicts(item.evidence),
+                batch_id=batch_id,
+            )
+            updated += 1
+        except HTTPException as error:
+            errors.append({"paper_id": item.paper_id, "detail": error.detail})
+        except GrokbotWriteError as error:
+            errors.append({"paper_id": item.paper_id, "detail": error.detail})
+    db.commit()
+    return {"batch_id": batch_id, "updated": updated, "errors": errors}
+
+
+@app.post("/api/grokbot/v1/projects/{project_id}/screening-suggestion/bulk/undo")
+def grokbot_bulk_screening_undo(
+    project_id: int,
+    body: GrokbotBatchUndoBody,
+    request: Request,
+    user: User = Depends(grokbot_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    _grokbot_rate(request, user)
+    project = owned_project(db, user, project_id)
+    cleared = 0
+    for paper in project_papers(db, project):
+        if clear_screening_suggestion(paper, batch_id=body.batch_id):
+            cleared += 1
+    db.commit()
+    return {"batch_id": body.batch_id, "cleared": cleared}
+
+
+@app.put("/api/grokbot/v1/projects/{project_id}/rankings")
+def grokbot_put_rankings(
+    project_id: int,
+    body: RankingsUpdateBody,
+    request: Request,
+    user: User = Depends(grokbot_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    _grokbot_rate(request, user)
+    return _apply_rankings(db, user, project_id, body)
+
+
+@app.get("/api/grokbot/v1/projects/{project_id}/completeness-checklist")
+def grokbot_get_completeness_checklist(
+    project_id: int,
+    request: Request,
+    user: User = Depends(grokbot_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    _grokbot_rate(request, user)
+    project = owned_project(db, user, project_id)
+    return {"completeness_checklist": completeness_checklist_for(project)}
+
+
+@app.post("/api/grokbot/v1/projects/{project_id}/papers/{paper_id}/claim-suggestions")
+def grokbot_create_claim_suggestions(
+    project_id: int,
+    paper_id: int,
+    body: GrokbotClaimSuggestionsBody,
+    request: Request,
+    user: User = Depends(grokbot_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    _grokbot_rate(request, user)
+    if len(body.items) > BULK_MAX_ITEMS:
+        raise HTTPException(status_code=422, detail=f"Bulk max is {BULK_MAX_ITEMS} items")
+    paper = owned_paper(db, user, project_id, paper_id)
+    batch_id = new_batch_id()
+    pdf_bytes = pdf_storage.read_pdf(paper.id) if pdf_storage.has_pdf(paper.id) else None
+    created, errors = create_claim_suggestions(
+        paper,
+        [item.model_dump() for item in body.items],
+        batch_id=batch_id,
+        pdf_bytes=pdf_bytes,
+    )
+    db.commit()
+    return {"batch_id": batch_id, "created": created, "errors": errors}
+
+
+@app.post("/api/grokbot/v1/projects/{project_id}/papers/{paper_id}/claim-suggestions/undo")
+def grokbot_undo_claim_suggestions(
+    project_id: int,
+    paper_id: int,
+    body: GrokbotBatchUndoBody,
+    request: Request,
+    user: User = Depends(grokbot_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    _grokbot_rate(request, user)
+    paper = owned_paper(db, user, project_id, paper_id)
+    removed = undo_claim_suggestions(paper, body.batch_id)
+    for claim in removed:
+        db.delete(claim)
+    db.commit()
+    return {"batch_id": body.batch_id, "cleared": len(removed)}
 
 
 @app.get("/api/projects/{project_id}/papers")
@@ -905,16 +1390,19 @@ def update_claim(
     claim = next((claim for claim in paper.claims if claim.id == claim_id), None)
     if claim is None:
         raise HTTPException(status_code=404, detail="Claim not found")
+    edited = False
     if body.verdict is not None:
         if body.verdict not in VERDICTS:
             raise HTTPException(status_code=422, detail=f"verdict must be one of {VERDICTS}")
         claim.verdict = body.verdict
         claim.verdict_source = "human"
+        edited = True
     if body.text is not None:
         if claim.kind not in ("draft", "extract", "inference"):
             raise HTTPException(status_code=422, detail="This claim type cannot be edited")
         preserve_ai_original_if_needed(claim, body.text, body.quote)
         claim.text = body.text
+        edited = True
         if claim.kind == "draft" and claim.column_name == "So what":
             sync_relevance_reason_from_so_what(paper)
     if body.quote is not None:
@@ -922,6 +1410,10 @@ def update_claim(
             raise HTTPException(status_code=422, detail="Only extract or inference claims can have a quote")
         preserve_ai_original_if_needed(claim, body.text, body.quote)
         claim.quote = body.quote or None
+        edited = True
+
+    if edited and is_pending_claim_suggestion(claim):
+        accept_new_claim_suggestion(claim)
 
     should_reverify = body.reverify or body.quote is not None
     if should_reverify and claim.kind in ("extract", "inference"):
@@ -930,6 +1422,108 @@ def update_claim(
 
     db.commit()
     return claim_to_dict(claim)
+
+
+@app.post("/api/projects/{project_id}/claims/{claim_id}/ai-suggestion/accept")
+def accept_claim_ai_suggestion(
+    project_id: int,
+    claim_id: int,
+    body: ClaimAiAcceptBody,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    _paper, claim = owned_claim(db, user, project_id, claim_id)
+    try:
+        if is_pending_claim_suggestion(claim):
+            accept_new_claim_suggestion(claim)
+        else:
+            accept_claim_suggestion(
+                claim, verdict=body.verdict, apply_suggested_text=body.apply_suggested_text
+            )
+    except GrokbotWriteError as error:
+        raise HTTPException(status_code=error.status_code, detail=error.detail) from error
+    db.commit()
+    return claim_to_dict(claim)
+
+
+@app.post("/api/projects/{project_id}/claims/{claim_id}/ai-suggestion/reject")
+def reject_claim_ai_suggestion(
+    project_id: int,
+    claim_id: int,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    paper, claim = owned_claim(db, user, project_id, claim_id)
+    try:
+        if is_pending_claim_suggestion(claim):
+            deleted = reject_new_claim_suggestion(paper, claim)
+            claim_id_deleted = deleted.id
+            db.delete(deleted)
+            db.commit()
+            return {"deleted": True, "id": claim_id_deleted}
+        reject_claim_suggestion(claim)
+    except GrokbotWriteError as error:
+        raise HTTPException(status_code=error.status_code, detail=error.detail) from error
+    db.commit()
+    return claim_to_dict(claim)
+
+
+@app.put("/api/projects/{project_id}/completeness-checklist")
+def put_project_completeness_checklist(
+    project_id: int,
+    body: CompletenessChecklistUpdateBody,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    project = owned_project(db, user, project_id)
+    try:
+        checklist = set_project_completeness_checklist(project, body.completeness_checklist)
+    except GrokbotWriteError as error:
+        raise HTTPException(status_code=error.status_code, detail=error.detail) from error
+    db.commit()
+    return {"completeness_checklist": checklist}
+
+
+@app.post("/api/projects/{project_id}/papers/{paper_id}/screening-suggestion/accept")
+def accept_paper_screening_suggestion(
+    project_id: int,
+    paper_id: int,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    paper = owned_paper(db, user, project_id, paper_id)
+    try:
+        accept_screening_suggestion(paper)
+    except GrokbotWriteError as error:
+        raise HTTPException(status_code=error.status_code, detail=error.detail) from error
+    db.commit()
+    return paper_summary(owned_paper(db, user, project_id, paper_id))
+
+
+@app.post("/api/projects/{project_id}/papers/{paper_id}/screening-suggestion/reject")
+def reject_paper_screening_suggestion(
+    project_id: int,
+    paper_id: int,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    paper = owned_paper(db, user, project_id, paper_id)
+    try:
+        reject_screening_suggestion(paper)
+    except GrokbotWriteError as error:
+        raise HTTPException(status_code=error.status_code, detail=error.detail) from error
+    db.commit()
+    return paper_summary(owned_paper(db, user, project_id, paper_id))
+
+
+@app.put("/api/projects/{project_id}/rankings")
+def put_project_rankings(
+    project_id: int,
+    body: RankingsUpdateBody,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    return _apply_rankings(db, user, project_id, body)
 
 
 # ---------- project audit queue & bulk accept ----------

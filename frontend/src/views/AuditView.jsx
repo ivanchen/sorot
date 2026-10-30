@@ -10,7 +10,13 @@ import {
   paperColumns,
 } from "../utils/columns.js";
 
-import {projectPaperApi, projectPaperClaimApi, projectPaperColumnRefreshApi} from "../api/paths.js";
+import {
+  projectClaimAiAcceptApi,
+  projectClaimAiRejectApi,
+  projectPaperApi,
+  projectPaperClaimApi,
+  projectPaperColumnRefreshApi,
+} from "../api/paths.js";
 
 export default function AuditView({projectId, paperId, onBackToLibrary, onFinish, onPaperMeta}) {
   const [paper, setPaper] = useState(null);
@@ -29,6 +35,7 @@ export default function AuditView({projectId, paperId, onBackToLibrary, onFinish
   const [reviewError, setReviewError] = useState("");
   const [refreshingColumn, setRefreshingColumn] = useState(null);
   const [columnRefreshError, setColumnRefreshError] = useState("");
+  const [aiBusyId, setAiBusyId] = useState(null);
 
   const syncAutoColumns = useCallback((claims, dirty, currentTexts, savedSummaries) => {
     const next = {...currentTexts};
@@ -72,8 +79,9 @@ export default function AuditView({projectId, paperId, onBackToLibrary, onFinish
     c.kind === "draft" && draftTexts[c.id] !== undefined ? {...c, text: draftTexts[c.id]} : c,
   );
   const columns = paperColumns(paper.claims);
-  const total = paper.claims.length;
-  const audited = paper.claims.filter((c) => c.verdict).length;
+  const countable = paper.claims.filter((c) => c.origin !== "grokbot_suggestion");
+  const total = countable.length;
+  const audited = countable.filter((c) => c.verdict).length;
   const progressPct = total ? (audited / total) * 100 : 0;
   const allAudited = total > 0 && audited === total;
   const reviewReady = columnsReadyForReview(columns, columnTexts);
@@ -122,6 +130,42 @@ export default function AuditView({projectId, paperId, onBackToLibrary, onFinish
       }));
     }
     setActiveClaimId(claimId);
+  }
+
+  async function acceptAiSuggestion(claimId) {
+    setAiBusyId(claimId);
+    try {
+      const updated = await api(projectClaimAiAcceptApi(projectId, claimId), {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
+      setPaper((prev) => {
+        const claims = prev.claims.map((c) => (c.id === claimId ? {...c, ...updated} : c));
+        setColumnTexts((texts) => syncAutoColumns(claims, columnDirty, texts, prev.column_summaries));
+        return {...prev, claims};
+      });
+    } finally {
+      setAiBusyId(null);
+    }
+  }
+
+  async function rejectAiSuggestion(claimId) {
+    setAiBusyId(claimId);
+    try {
+      const result = await api(projectClaimAiRejectApi(projectId, claimId), {method: "POST"});
+      setPaper((prev) => {
+        const claims = result.deleted
+          ? prev.claims.filter((c) => c.id !== claimId)
+          : prev.claims.map((c) => (c.id === claimId ? {...c, ...result} : c));
+        setColumnTexts((texts) => syncAutoColumns(claims, columnDirty, texts, prev.column_summaries));
+        return {...prev, claims};
+      });
+      if (result.deleted && activeClaimId === claimId) {
+        setActiveClaimId(null);
+      }
+    } finally {
+      setAiBusyId(null);
+    }
   }
 
   function onCorrectionChange(claimId, draft) {
@@ -307,6 +351,9 @@ export default function AuditView({projectId, paperId, onBackToLibrary, onFinish
                           onCorrectionChange={onCorrectionChange}
                           onReverifyClaim={reverifyClaim}
                           reverifying={reverifyingId === claim.id}
+                          onAcceptAi={acceptAiSuggestion}
+                          onRejectAi={rejectAiSuggestion}
+                          aiBusy={aiBusyId === claim.id}
                         />
                       ))}
                   </div>

@@ -62,10 +62,34 @@ from `backend/`. Send the key as `Authorization: Bearer <key>`. The versioned
 API is limited to the signed-in account that created the key:
 
 - `GET /api/grokbot/v1/projects` lists its projects.
-- `GET /api/grokbot/v1/projects/{project_id}/papers` returns each paper's extracted
-  full text, notes, and screening details.
-- `POST /api/grokbot/v1/projects/{project_id}/papers` accepts a multipart `file`
-  PDF and adds it through the regular extraction and screening pipeline.
+- `GET /api/grokbot/v1/projects/{project_id}/papers` (optional `?fields=summary`)
+  returns papers; omit `fields` for full paragraphs + claims.
+- `GET /api/grokbot/v1/projects/{project_id}/papers/{paper_id}` one full paper.
+- `GET /api/grokbot/v1/projects/{project_id}/audit/progress` audit counts.
+- `POST /api/grokbot/v1/projects/{project_id}/papers` upload a candidate PDF
+  (`multipart` field `file`).
+- Claim audit (AI pending review only; never overwrites human/bulk verdicts):
+  `PATCH .../papers/{paper_id}/claims/{claim_id}/audit`,
+  `POST .../claims/bulk-audit`, `POST .../claims/bulk-audit/undo`.
+- Screening suggestions (stored as `screening.ai_suggestion`, not `decision`):
+  `PUT .../papers/{paper_id}/screening-suggestion`, bulk + undo variants.
+- Rankings for Literature review order:
+  `PUT .../rankings` with `review_rank`, `closeness_pct`, `closeness_rationale`.
+- Completeness checklist (defaults; optional override in project settings):
+  `GET .../completeness-checklist`.
+- Missing claim suggestions (pending Accept; not counted until accepted):
+  `POST .../papers/{paper_id}/claim-suggestions`,
+  `POST .../papers/{paper_id}/claim-suggestions/undo` with `batch_id`.
+
+Evidence quotes must be exact substrings of the cited paragraph or the API
+returns 422. Bulk requests allow at most 200 items; the API rate-limits about
+60 requests/minute per key.
+
+In the UI, Grokbot claim audits show as **AI-audited, pending review** and new
+claim suggestions as **AI-suggested, pending review** until you Accept, Reject,
+or Edit them in Audit. Screening AI suggestions show a badge with Accept /
+Reject on the Audit screening table. After Audit, the **Rank** stage orders
+papers for Literature review export.
 
 The API key is a bearer secret: anyone who obtains it can use these endpoints.
 Sorot stores only a hash of the key. Use HTTPS when the backend is reachable

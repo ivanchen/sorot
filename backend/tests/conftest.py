@@ -36,6 +36,16 @@ def _no_live_screening_ai(monkeypatch):
     monkeypatch.setattr("app.main.screening_extract.suggest_screening_or_blank", fake_suggest)
 
 
+@pytest.fixture(autouse=True)
+def _no_live_quote_support(monkeypatch):
+    """Default: no live support API so quote_support stays unchecked unless a test mocks it."""
+
+    def fake_support(pairs):
+        return ["unchecked"] * len(pairs)
+
+    monkeypatch.setattr("app.claims.check_quote_support", fake_support)
+
+
 @pytest.fixture
 def session_factory():
     engine = create_engine(

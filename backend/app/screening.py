@@ -88,6 +88,11 @@ def normalize_screening(raw: dict | None) -> dict[str, Any]:
     base["ai_filled"] = bool(raw.get("ai_filled"))
     note = raw.get("ai_note")
     base["ai_note"] = note[:RELEVANCE_REASON_MAX] if isinstance(note, str) else ""
+    suggestion = raw.get("ai_suggestion")
+    if isinstance(suggestion, dict):
+        base["ai_suggestion"] = suggestion
+    else:
+        base["ai_suggestion"] = None
     return base
 
 
@@ -115,6 +120,9 @@ def is_discarded(screening: dict) -> bool:
 
 
 def merge_screening_update(current: dict | None, patch: dict) -> dict[str, Any]:
+    prior_suggestion = None
+    if isinstance(current, dict) and isinstance(current.get("ai_suggestion"), dict):
+        prior_suggestion = current["ai_suggestion"]
     merged = normalize_screening(current)
     if "venue" in patch and patch["venue"] is not None:
         venue = patch["venue"]
@@ -155,6 +163,11 @@ def merge_screening_update(current: dict | None, patch: dict) -> dict[str, Any]:
     if {"venue", "venue_other", "venue_trusted", "peer_reviewed", "categories", "relevance"} & patch.keys():
         merged["ai_filled"] = False
         merged["ai_note"] = ""
+    if prior_suggestion is not None:
+        merged["ai_suggestion"] = prior_suggestion
+    # Persist without None ai_suggestion key if absent
+    if merged.get("ai_suggestion") is None:
+        merged.pop("ai_suggestion", None)
     return merged
 
 

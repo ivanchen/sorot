@@ -170,6 +170,244 @@ def test_grokbot_api_reads_own_library_and_uploads_papers(client, monkeypatch):
     assert client.get(f"{route}/{bob_project['id']}/papers", headers=headers).status_code == 404
 
 
+def test_grokbot_claim_audit_pending_accept_and_undo(client, monkeypatch):
+    monkeypatch.setattr(extract, "run_extraction", fake_run_extraction)
+    monkeypatch.setattr(
+        auth,
+        "settings",
+        replace(auth.settings, grokbot_api_key="test-grokbot-key", grokbot_username="alice"),
+    )
+    headers = {"Authorization": "Bearer test-grokbot-key"}
+    login(client, "alice")
+    project = create_project(client)
+    paper = upload(client, project["id"]).json()
+    pid, paper_id = project["id"], paper["id"]
+    claim = next(c for c in paper["claims"] if c["column"] == "Problem")
+    quote = "Ranked lists hide how attributes combine"
+
+    bad = client.patch(
+        f"/api/grokbot/v1/projects/{pid}/papers/{paper_id}/claims/{claim['id']}/audit",
+        headers=headers,
+        json={
+            "verdict": "correct",
+            "evidence": [{"paragraph": 0, "page": 1, "quote": "not in the paper at all"}],
+            "note": "bad quote",
+        },
+    )
+    assert bad.status_code == 422
+
+    ok = client.patch(
+        f"/api/grokbot/v1/projects/{pid}/papers/{paper_id}/claims/{claim['id']}/audit",
+        headers=headers,
+        json={
+            "verdict": "correct",
+            "evidence": [{"paragraph": 0, "page": 1, "quote": quote}],
+            "note": "matches intro",
+        },
+    )
+    assert ok.status_code == 200
+    body = ok.json()
+    assert body["verdict_source"] == "grokbot"
+    assert body["verdict"] == "correct"
+    assert body["ai_suggestion"]["batch_id"]
+    batch_id = body["batch_id"]
+
+    # Human verdict must not be overwritten
+    client.put(
+        f"/api/projects/{pid}/papers/{paper_id}/claims/{claim['id']}",
+        json={"verdict": "wrong"},
+    )
+    blocked = client.patch(
+        f"/api/grokbot/v1/projects/{pid}/papers/{paper_id}/claims/{claim['id']}/audit",
+        headers=headers,
+        json={"verdict": "correct", "evidence": [{"paragraph": 0, "page": 1, "quote": quote}]},
+    )
+    assert blocked.status_code == 409
+
+    # Reset to grokbot pending via reject then re-audit
+    method = next(c for c in paper["claims"] if c["column"] == "Method")
+    bulk = client.post(
+        f"/api/grokbot/v1/projects/{pid}/claims/bulk-audit",
+        headers=headers,
+        json={
+            "items": [
+                {
+                    "paper_id": paper_id,
+                    "claim_id": method["id"],
+                    "verdict": "incorrect",
+                    "evidence": [{"paragraph": 1, "page": 2, "quote": "qualitative study with 8 participants"}],
+                    "note": "n mismatch",
+                }
+            ]
+        },
+    )
+    assert bulk.status_code == 200
+    assert bulk.json()["updated"] == 1
+    method_batch = bulk.json()["batch_id"]
+
+    undo = client.post(
+        f"/api/grokbot/v1/projects/{pid}/claims/bulk-audit/undo",
+        headers=headers,
+        json={"batch_id": method_batch},
+    )
+    assert undo.status_code == 200
+    assert undo.json()["cleared"] == 1
+
+    # Screening suggestion does not set decision
+    screen = client.put(
+        f"/api/grokbot/v1/projects/{pid}/papers/{paper_id}/screening-suggestion",
+        headers=headers,
+        json={
+            "decision": "core",
+            "relevance": 3,
+            "reason": "Directly addresses ranking encodings.",
+            "evidence": [{"paragraph": 0, "page": 1, "quote": quote}],
+        },
+    )
+    assert screen.status_code == 200
+    assert screen.json()["screening"]["decision"] == ""
+    assert screen.json()["ai_suggestion"]["decision"] == "core"
+
+    login(client, "alice")
+    accepted = client.post(
+        f"/api/projects/{pid}/papers/{paper_id}/screening-suggestion/accept",
+    )
+    assert accepted.status_code == 200
+    assert accepted.json()["screening"]["decision"] == "core"
+
+    progress = client.get(f"/api/grokbot/v1/projects/{pid}/audit/progress", headers=headers)
+    assert progress.status_code == 200
+    assert "ai_pending_review" in progress.json()
+
+    ranks = client.put(
+        f"/api/grokbot/v1/projects/{pid}/rankings",
+        headers=headers,
+        json={"items": [{"paper_id": paper_id, "review_rank": 1, "closeness_pct": 80}]},
+    )
+    assert ranks.status_code == 200
+    assert ranks.json()["papers"][0]["review_rank"] == 1
+    assert ranks.json()["papers"][0]["closeness_pct"] == 80
+
+    # silence unused
+    assert batch_id
+
+
+def test_grokbot_claim_suggestions_create_undo_and_accept(client, monkeypatch):
+    monkeypatch.setattr(extract, "run_extraction", fake_run_extraction)
+    monkeypatch.setattr(
+        auth,
+        "settings",
+        replace(auth.settings, grokbot_api_key="test-grokbot-key", grokbot_username="alice"),
+    )
+    headers = {"Authorization": "Bearer test-grokbot-key"}
+    login(client, "alice")
+    project = create_project(client)
+    paper = upload(client, project["id"]).json()
+    pid, paper_id = project["id"], paper["id"]
+    before_count = paper["claim_count"]
+    quote = "qualitative study with 8 participants"
+
+    checklist = client.get(
+        f"/api/grokbot/v1/projects/{pid}/completeness-checklist", headers=headers
+    )
+    assert checklist.status_code == 200
+    assert "pilot" in checklist.json()["completeness_checklist"]["Method"]
+
+    bad = client.post(
+        f"/api/grokbot/v1/projects/{pid}/papers/{paper_id}/claim-suggestions",
+        headers=headers,
+        json={
+            "items": [
+                {
+                    "column": "Method",
+                    "kind": "extract",
+                    "text": "A one-person pilot was run before the main study.",
+                    "evidence": [{"paragraph": 1, "page": 2, "quote": "not a real quote"}],
+                    "reason": "Sample/pilot detail missing from Method",
+                    "checklist_item": "pilot",
+                }
+            ]
+        },
+    )
+    assert bad.status_code == 200
+    assert bad.json()["created"] == 0
+    assert bad.json()["errors"]
+
+    ok = client.post(
+        f"/api/grokbot/v1/projects/{pid}/papers/{paper_id}/claim-suggestions",
+        headers=headers,
+        json={
+            "items": [
+                {
+                    "column": "Method",
+                    "kind": "extract",
+                    "text": "A one-person pilot was run before the main study.",
+                    "evidence": [{"paragraph": 1, "page": 2, "quote": quote}],
+                    "reason": "Sample/pilot detail missing from Method",
+                    "checklist_item": "pilot",
+                }
+            ]
+        },
+    )
+    assert ok.status_code == 200
+    body = ok.json()
+    assert body["created"] == 1
+    assert body["errors"] == []
+    batch_id = body["batch_id"]
+
+    detail = client.get(f"/api/projects/{pid}/papers/{paper_id}").json()
+    assert detail["claim_count"] == before_count
+    assert detail["ai_pending_review_count"] >= 1
+    suggestion = next(c for c in detail["claims"] if c["origin"] == "grokbot_suggestion")
+    assert suggestion["status_label"] == "AI-suggested, pending review"
+    assert suggestion["ai_suggestion"]["checklist_item"] == "pilot"
+    assert suggestion["quote"] == quote
+
+    progress = client.get(f"/api/projects/{pid}/audit/progress").json()
+    assert progress["ai_pending_review_count"] >= 1
+    assert progress["claim_count"] == before_count
+
+    queue = client.get(f"/api/projects/{pid}/audit/queue").json()
+    assert suggestion["id"] in {item["id"] for item in queue["items"]}
+
+    accepted = client.post(
+        f"/api/projects/{pid}/claims/{suggestion['id']}/ai-suggestion/accept",
+        json={},
+    )
+    assert accepted.status_code == 200
+    assert accepted.json()["origin"] == "grokbot_accepted"
+    after_accept = client.get(f"/api/projects/{pid}/papers/{paper_id}").json()
+    assert after_accept["claim_count"] == before_count + 1
+
+    # Re-suggest and undo
+    again = client.post(
+        f"/api/grokbot/v1/projects/{pid}/papers/{paper_id}/claim-suggestions",
+        headers=headers,
+        json={
+            "items": [
+                {
+                    "column": "Method",
+                    "kind": "extract",
+                    "text": "Recruitment used campus mailing lists.",
+                    "evidence": [{"paragraph": 1, "page": 2, "quote": quote}],
+                    "reason": "Recruitment missing",
+                    "checklist_item": "participants (n, siapa, rekrutmen)",
+                }
+            ]
+        },
+    )
+    undo_batch = again.json()["batch_id"]
+    undo = client.post(
+        f"/api/grokbot/v1/projects/{pid}/papers/{paper_id}/claim-suggestions/undo",
+        headers=headers,
+        json={"batch_id": undo_batch},
+    )
+    assert undo.status_code == 200
+    assert undo.json()["cleared"] == 1
+    final = client.get(f"/api/projects/{pid}/papers/{paper_id}").json()
+    assert not any(c["origin"] == "grokbot_suggestion" for c in final["claims"])
+
+
 def test_grokbot_key_settings_create_rotate_and_revoke(client, session_factory, monkeypatch):
     monkeypatch.setattr(
         auth, "settings", replace(auth.settings, grokbot_api_key=None, grokbot_username=None)

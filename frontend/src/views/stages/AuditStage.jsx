@@ -5,6 +5,8 @@ import {
   projectPaperApi,
   projectPaperScreeningApi,
   projectPaperScreeningSuggestApi,
+  projectScreeningSuggestionAcceptApi,
+  projectScreeningSuggestionRejectApi,
 } from "../../api/paths.js";
 import BulkAuditView from "../BulkAuditView.jsx";
 
@@ -146,6 +148,22 @@ function ScreeningRow({projectId, paper, options, llmConfigured, onUpdated, onDe
     }
   }
 
+  async function acceptScreeningAi() {
+    const updated = await api(projectScreeningSuggestionAcceptApi(projectId, paper.id), {
+      method: "POST",
+    });
+    onUpdated(updated);
+  }
+
+  async function rejectScreeningAi() {
+    const updated = await api(projectScreeningSuggestionRejectApi(projectId, paper.id), {
+      method: "POST",
+    });
+    onUpdated(updated);
+  }
+
+  const aiScreen = s.ai_suggestion;
+
   return (
     <tr>
       <td className="title-cell">
@@ -153,6 +171,11 @@ function ScreeningRow({projectId, paper, options, llmConfigured, onUpdated, onDe
         {s.ai_filled ? (
           <span className="badge b-inf" title={s.ai_note || "AI suggested screening"}>
             AI suggested
+          </span>
+        ) : null}
+        {aiScreen?.decision ? (
+          <span className="badge b-warn" title={aiScreen.reason || ""}>
+            AI suggests: {aiScreen.decision}
           </span>
         ) : null}
         <div className="screening-progress note">
@@ -282,6 +305,16 @@ function ScreeningRow({projectId, paper, options, llmConfigured, onUpdated, onDe
             </option>
           ))}
         </select>
+        {aiScreen?.decision ? (
+          <div className="row" style={{marginTop: 6, gap: 4, flexWrap: "wrap"}}>
+            <button type="button" className="small primary" onClick={acceptScreeningAi}>
+              Accept AI
+            </button>
+            <button type="button" className="small" onClick={rejectScreeningAi}>
+              Reject
+            </button>
+          </div>
+        ) : null}
       </td>
       <td className="screening-actions">
         {llmConfigured ? (
