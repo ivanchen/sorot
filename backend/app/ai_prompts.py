@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from app.screening import SCREENING_CATEGORIES, TRUSTED_VENUES
+from app.screening import RELEVANCE_RUBRIC, SCREENING_CATEGORIES, TRUSTED_VENUES
 
 PROMPT_IDS = ("extraction", "completeness_review", "screening", "column_refresh")
 
@@ -91,8 +91,9 @@ _SCREENING_OUTPUT = {
     "venue_trusted": "yes",
     "peer_reviewed": "yes",
     "categories": ["technique", "task"],
-    "relevance": 2,
-    "rationale": "Paper X overlaps the RQ on Y but does not study Z, so score 2 not 3.",
+    "relevance": 3,
+    "relevance_reason": "This informs the study's task design by comparing the same ranking task.",
+    "relevance_basis": "task",
 }
 
 _COLUMN_REFRESH_CLAIM = {
@@ -189,13 +190,9 @@ From the paper text (title page, header, footer, abstract, introduction), infer:
 3. `venue_trusted`: "yes", "no", or "ask_staff" (use ask_staff for ACM CHI unless clearly visualization-only).
 4. `peer_reviewed`: "yes" or "no" from publication type (journal/conference vs arXiv preprint, tech report).
 5. `categories`: zero or more from: {_category_options_block()}
-6. `relevance`: integer 1, 2, or 3 vs the student's research question.
-   - 3 Relevant: the paper directly addresses that question.
-   - 2 Related: useful background, but not the core question.
-   - 1 Weak: little connection to the question.
-7. `rationale`: 1-2 sentences tied to the student's research question (from project_description). \
-State why the score is 3 (directly answers the RQ), 2 (background only), or 1 (thin link). \
-Name overlap and gap; do not explain venue here.
+6. Relevance rubric (apply exactly):
+{RELEVANCE_RUBRIC}
+7. Tie the relevance reason to the project's research question and description. Do not explain venue here.
 
 If uncertain about venue, prefer "other" with venue_other set to the name you see. Do not guess DOI-only venues not in the text.
 
@@ -269,7 +266,13 @@ def apply_prompt_placeholders(text: str, **fmt: Any) -> str:
 def system_prompt_for(overrides: dict | None, key: str, **fmt: Any) -> str:
     custom = normalize_overrides(overrides).get(key)
     if custom:
-        return apply_prompt_placeholders(custom, **fmt)
+        text = apply_prompt_placeholders(custom, **fmt)
+        if key == "screening":
+            text += (
+                "\n\nMandatory relevance rubric (this overrides conflicting relevance instructions):\n"
+                + RELEVANCE_RUBRIC
+            )
+        return text
     builder = DEFAULT_BUILDERS[key]
     text = builder(**fmt)
     return text if isinstance(text, str) else str(text)

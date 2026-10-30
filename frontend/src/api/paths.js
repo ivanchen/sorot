@@ -67,6 +67,14 @@ export function projectAuditProgressApi(projectId) {
   return `/api/projects/${projectId}/audit/progress`;
 }
 
+export function projectRelevanceRescoreApi(projectId) {
+  return `/api/projects/${projectId}/relevance/rescore`;
+}
+
+export function projectRelevanceRescoreStatusApi(projectId) {
+  return `/api/projects/${projectId}/relevance/rescore-status`;
+}
+
 export function projectBulkAcceptPreviewApi(projectId) {
   return `/api/projects/${projectId}/audit/bulk-accept/preview`;
 }
@@ -85,6 +93,10 @@ export function projectClaimAiAcceptApi(projectId, claimId) {
 
 export function projectClaimAiRejectApi(projectId, claimId) {
   return `/api/projects/${projectId}/claims/${claimId}/ai-suggestion/reject`;
+}
+
+export function projectClaimAiReviewEditApi(projectId, claimId) {
+  return `/api/projects/${projectId}/claims/${claimId}/ai-review/edit`;
 }
 
 export function projectScreeningSuggestionAcceptApi(projectId, paperId) {

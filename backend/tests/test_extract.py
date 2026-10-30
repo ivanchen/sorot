@@ -1,3 +1,6 @@
+import pytest
+from pydantic import ValidationError
+
 from app import extract
 from app.extract import (
     Extraction,
@@ -7,6 +10,7 @@ from app.extract import (
     run_extraction,
 )
 from app.pdf import ParsedParagraph
+from app.screening_extract import ScreeningSuggestion
 from tests.test_api import use_fake_deepseek
 
 
@@ -49,6 +53,33 @@ def test_prioritized_text_keeps_method_drops_references():
     assert "Limited to one domain" in text
     assert "Gap in ranking tools" in text
     assert "Citation et al" not in text
+
+
+@pytest.mark.parametrize("score", [0, 1, 2, 3])
+def test_screening_parser_accepts_v2_relevance_values(score):
+    result = ScreeningSuggestion.model_validate(
+        {
+            "relevance": score,
+            "relevance_reason": "This informs the study's task design.",
+            "relevance_basis": "task",
+        }
+    )
+    assert result.relevance == score
+
+
+@pytest.mark.parametrize(
+    "score,basis",
+    [(4, "task"), (-1, "task"), (2, "invalid"), (2, None)],
+)
+def test_screening_parser_rejects_invalid_v2_relevance(score, basis):
+    with pytest.raises(ValidationError):
+        ScreeningSuggestion.model_validate(
+            {
+                "relevance": score,
+                "relevance_reason": "This informs the study's task design.",
+                "relevance_basis": basis,
+            }
+        )
 
 
 def test_long_paper_uses_two_column_passes(monkeypatch):

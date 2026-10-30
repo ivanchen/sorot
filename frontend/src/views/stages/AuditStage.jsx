@@ -5,6 +5,8 @@ import {
   projectPaperApi,
   projectPaperScreeningApi,
   projectPaperScreeningSuggestApi,
+  projectRelevanceRescoreApi,
+  projectRelevanceRescoreStatusApi,
   projectScreeningSuggestionAcceptApi,
   projectScreeningSuggestionRejectApi,
 } from "../../api/paths.js";
@@ -20,6 +22,24 @@ function isAudited(paper) {
 
 const DECISION_SORT_ORDER = {core: 0, backup: 1, "": 2, discard: 3};
 const TRUST_SORT_ORDER = {yes: 0, ask_staff: 1, no: 2, "": 3};
+const RELEVANCE_LABELS = {0: "Exclude", 1: "Peripheral", 2: "Supporting", 3: "Core"};
+const RELEVANCE_BASES = ["method", "measure", "task", "encoding", "population", "theory", "context", "none"];
+
+function relevanceTooltip(screening) {
+  const lines = [screening.relevance_reason || ""];
+  const previous = screening.relevance_history?.at(-1);
+  if (
+    screening.relevance_source !== "human" &&
+    previous &&
+    previous.version < screening.relevance_rubric_version &&
+    previous.relevance !== screening.relevance
+  ) {
+    lines.push(
+      `Changed from ${previous.relevance} → ${screening.relevance} (rubric v${screening.relevance_rubric_version})`,
+    );
+  }
+  return lines.filter(Boolean).join("\n");
+}
 
 function venueSortLabel(paper, options) {
   const s = paper.screening || {};
@@ -62,6 +82,8 @@ function sortPapers(list, sortKey, dir, options) {
       }
       case "relevance":
         return compareNum(sa.relevance, sb.relevance, dir);
+      case "relevance_basis":
+        return compareText(sa.relevance_basis, sb.relevance_basis, dir);
       case "relevance_reason":
         return compareText(sa.relevance_reason, sb.relevance_reason, dir);
       case "decision":
@@ -88,6 +110,7 @@ const TABLE_COLUMNS = [
   {key: "peer_reviewed", label: "Peer-reviewed?"},
   {key: "categories", label: "Category"},
   {key: "relevance", label: "Relevance"},
+  {key: "relevance_basis", label: "Basis"},
   {key: "relevance_reason", label: "Relevance to your question", sortable: false},
   {key: "decision", label: "Decision"},
   {key: "audit", label: "Actions"},
@@ -173,9 +196,9 @@ function ScreeningRow({projectId, paper, options, llmConfigured, onUpdated, onDe
             AI suggested
           </span>
         ) : null}
-        {aiScreen?.decision ? (
+        {aiScreen?.decision && aiScreen?.status === "pending" ? (
           <span className="badge b-warn" title={aiScreen.reason || ""}>
-            AI suggests: {aiScreen.decision}
+            AI suggests: {aiScreen.decision} ({aiScreen.confidence ? `${aiScreen.confidence[0].toUpperCase()}${aiScreen.confidence.slice(1)}` : "—"})
           </span>
         ) : null}
         <div className="screening-progress note">
@@ -257,6 +280,18 @@ function ScreeningRow({projectId, paper, options, llmConfigured, onUpdated, onDe
         </div>
       </td>
       <td>
+        <div className="screening-relevance-badges">
+          <span className="badge b-inf" title={relevanceTooltip(s)}>
+            {s.relevance == null ? "Unscored" : RELEVANCE_LABELS[s.relevance] || s.relevance}
+          </span>
+          <span className="screening-basis-tag">{s.relevance_basis || "none"}</span>
+        </div>
+        {s.relevance_suggestion ? (
+          <div className="screening-relevance-suggestion" title={s.relevance_suggestion.reason || ""}>
+            AI suggests: {RELEVANCE_LABELS[s.relevance_suggestion.relevance] || "Unscored"} ·{" "}
+            {s.relevance_suggestion.basis || "none"}
+          </div>
+        ) : null}
         <select
           className="screening-select screening-rel"
           value={s.relevance ?? ""}
@@ -278,6 +313,9 @@ function ScreeningRow({projectId, paper, options, llmConfigured, onUpdated, onDe
             {options.relevance.find((r) => r.id === s.relevance).detail}
           </div>
         ) : null}
+      </td>
+      <td>
+        <span className="screening-basis-tag">{s.relevance_basis || "none"}</span>
       </td>
       <td>
         <textarea
@@ -305,9 +343,15 @@ function ScreeningRow({projectId, paper, options, llmConfigured, onUpdated, onDe
             </option>
           ))}
         </select>
-        {aiScreen?.decision ? (
+        {aiScreen?.decision && aiScreen?.status === "pending" ? (
           <div className="row" style={{marginTop: 6, gap: 4, flexWrap: "wrap"}}>
-            <button type="button" className="small primary" onClick={acceptScreeningAi}>
+            <button
+              type="button"
+              className="small primary"
+              disabled={Boolean(s.decision)}
+              title={s.decision ? "A human screening decision already exists." : ""}
+              onClick={acceptScreeningAi}
+            >
               Accept AI
             </button>
             <button type="button" className="small" onClick={rejectScreeningAi}>
@@ -339,12 +383,18 @@ export default function AuditStage({projectId, project, papers, llmConfigured, o
   const [options, setOptions] = useState(null);
   const [sortKey, setSortKey] = useState("paper");
   const [sortDir, setSortDir] = useState("asc");
+  const [relevanceFilter, setRelevanceFilter] = useState("");
+  const [basisFilter, setBasisFilter] = useState("");
+  const [rescoreStatus, setRescoreStatus] = useState(null);
+  const [rescoreError, setRescoreError] = useState("");
 
   function onSort(key) {
     if (sortKey === key) setSortDir((d) => (d === "asc" ? "desc" : "asc"));
     else {
       setSortKey(key);
-      setSortDir(key === "relevance" || key === "audit" || key === "year" ? "desc" : "asc");
+      setSortDir(
+        key === "relevance" || key === "audit" || key === "year" ? "desc" : "asc",
+      );
     }
   }
 
@@ -352,15 +402,60 @@ export default function AuditStage({projectId, project, papers, llmConfigured, o
     api("/api/screening-options").then(setOptions).catch(() => setOptions(null));
   }, []);
 
+  useEffect(() => {
+    let active = true;
+    let wasRunning = false;
+    async function refreshRescoreStatus() {
+      try {
+        const status = await api(projectRelevanceRescoreStatusApi(projectId));
+        if (!active) return;
+        if (wasRunning && !status.running) await onPapersChange();
+        wasRunning = status.running;
+        setRescoreStatus(status);
+        setRescoreError("");
+      } catch (error) {
+        if (active) setRescoreError(error.message || "Could not load relevance rescore status.");
+      }
+    }
+    refreshRescoreStatus();
+    const timer = setInterval(refreshRescoreStatus, 2000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [projectId, onPapersChange]);
+
+  async function rescoreRelevance() {
+    setRescoreError("");
+    try {
+      const status = await api(projectRelevanceRescoreApi(projectId), {method: "POST"});
+      setRescoreStatus(status);
+      if (!status.running) await onPapersChange();
+    } catch (error) {
+      setRescoreError(error.message || "Could not start relevance rescoring.");
+    }
+  }
+
   const keptPapers = useMemo(() => papers.filter((p) => !isDiscarded(p)), [papers]);
   const discardPapers = useMemo(() => papers.filter((p) => isDiscarded(p)), [papers]);
   const auditedPapers = useMemo(() => keptPapers.filter(isAudited), [keptPapers]);
   const activePapers = useMemo(() => keptPapers.filter((p) => !isAudited(p)), [keptPapers]);
   const visibleRaw =
     tab === "discard" ? discardPapers : tab === "audited" ? auditedPapers : activePapers;
+  const filteredRaw = useMemo(
+    () =>
+      visibleRaw.filter((paper) => {
+        const screening = paper.screening || {};
+        return (
+          (relevanceFilter === "" || String(screening.relevance ?? "") === relevanceFilter) &&
+          (basisFilter === "" || (screening.relevance_basis || "none") === basisFilter)
+        );
+      }),
+    [visibleRaw, relevanceFilter, basisFilter],
+  );
   const visible = useMemo(
-    () => (options ? sortPapers(visibleRaw, sortKey, sortDir, options) : visibleRaw),
-    [visibleRaw, sortKey, sortDir, options],
+    () => (options ? sortPapers(filteredRaw, sortKey, sortDir, options) : filteredRaw),
+    [filteredRaw, sortKey, sortDir, options],
   );
 
   const allAudited = keptPapers.length > 0 && keptPapers.every(isAudited);
@@ -395,6 +490,32 @@ export default function AuditStage({projectId, project, papers, llmConfigured, o
           <span>Every active paper has a verdict on every note.</span>
         </div>
       )}
+      <div className="row relevance-rescore-controls">
+        <button
+          type="button"
+          className="small"
+          disabled={Boolean(rescoreStatus?.running)}
+          onClick={rescoreRelevance}
+        >
+          {rescoreStatus?.running ? "Rescoring…" : "Rescore relevance"}
+        </button>
+        {rescoreStatus?.running ? (
+          <span className="note">
+            {rescoreStatus.completed}/{rescoreStatus.total} completed · {rescoreStatus.failed} failed
+          </span>
+        ) : rescoreStatus?.total ? (
+          <span className="note">
+            Last rescore: {rescoreStatus.done} done, {rescoreStatus.failed} failed · moved up{" "}
+            {rescoreStatus.moved_up}, down {rescoreStatus.moved_down}, unchanged {rescoreStatus.unchanged}
+          </span>
+        ) : (
+          <span className="note">All papers use the current relevance rubric.</span>
+        )}
+      </div>
+      {rescoreStatus?.failed ? (
+        <p className="note">Failed papers remain on their prior rubric version; trigger a rescore to retry.</p>
+      ) : null}
+      {rescoreError ? <p className="error">{rescoreError}</p> : null}
       {papers.length === 0 ? (
         <div className="empty">
           <b>No papers yet</b>
@@ -437,16 +558,41 @@ export default function AuditStage({projectId, project, papers, llmConfigured, o
           ) : (
             <>
               <p className="note screening-hint">
-                Venue, trust, peer review, and categories are filled by AI on upload. Relevance and “Relevance to your
-                question” use your locked Question (especially the research question). Confirm venue on the paper or DOI.
-                Decision stays yours.
+                Venue, trust, peer review, categories, and relevance are suggested by AI on upload. Relevance uses the
+                project question and description; confirm venue on the paper or DOI. Decision stays yours.
               </p>
+              <div className="row screening-filters">
+                <label>
+                  Relevance
+                  <select value={relevanceFilter} onChange={(event) => setRelevanceFilter(event.target.value)}>
+                    <option value="">All scores</option>
+                    {[3, 2, 1, 0].map((score) => (
+                      <option key={score} value={score}>
+                        {score} — {RELEVANCE_LABELS[score]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Basis
+                  <select value={basisFilter} onChange={(event) => setBasisFilter(event.target.value)}>
+                    <option value="">All bases</option>
+                    {RELEVANCE_BASES.map((basis) => (
+                      <option key={basis} value={basis}>
+                        {basis}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
               {!options ? (
                 <p className="note">Loading screening options…</p>
               ) : visible.length === 0 ? (
                 <div className="empty">
                   <b>
-                    {tab === "discard"
+                    {filteredRaw.length === 0 && visibleRaw.length > 0
+                      ? "No papers match these filters"
+                      : tab === "discard"
                       ? "No discarded papers"
                       : tab === "audited"
                         ? "No audited papers"
