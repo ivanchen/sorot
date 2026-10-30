@@ -167,11 +167,17 @@ export default function RankStage({projectId, papers, onPapersChange}) {
           {savedHint ? <div className="alert ok">{savedHint}</div> : null}
           <div className="table-wrap">
             <table className="screening-table rank-table">
+              <colgroup>
+                <col className="rank-col-rank" />
+                <col className="rank-col-paper" />
+                <col className="rank-col-pct" />
+                <col className="rank-col-rationale" />
+              </colgroup>
               <thead>
                 <tr>
                   <SortableTh
                     columnKey="rank"
-                    label="Rank"
+                    label="#"
                     sortKey={sortKey}
                     sortDir={sortDir}
                     onSort={onSort}
@@ -185,7 +191,7 @@ export default function RankStage({projectId, papers, onPapersChange}) {
                   />
                   <SortableTh
                     columnKey="closeness"
-                    label="Closeness %"
+                    label="%"
                     sortKey={sortKey}
                     sortDir={sortDir}
                     onSort={onSort}

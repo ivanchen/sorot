@@ -180,16 +180,23 @@ button.small,.button.small{padding:5px 10px;font-size:13px}
 .audit-stage .table-wrap{width:100%}
 .audit-stage table{width:100%}
 .rank-stage .table-wrap{width:100%}
-.rank-table{min-width:0;table-layout:fixed;width:100%}
-.rank-table .rank-cell-rank{width:5.5rem}
-.rank-table .rank-cell-pct{width:6.5rem}
-.rank-table .rank-title-cell{width:22%;max-width:16rem;min-width:0}
-.rank-table .rank-cell-rationale{width:auto;min-width:0}
+.rank-table.screening-table{min-width:0;table-layout:fixed;width:100%}
+.rank-table .rank-col-rank,.rank-table .rank-cell-rank{width:3.25rem}
+.rank-table .rank-col-pct,.rank-table .rank-cell-pct{width:4rem}
+.rank-table .rank-col-paper,.rank-table .rank-title-cell{width:20%;min-width:0}
+.rank-table .rank-col-rationale,.rank-table .rank-cell-rationale{width:auto;min-width:0}
+.rank-table th:nth-child(1),.rank-table th:nth-child(3){white-space:nowrap}
 .rank-title-link{display:block;font-weight:600;color:var(--text);text-decoration:none;line-height:1.35;overflow-wrap:anywhere}
 .rank-title-link:hover{color:var(--accent);text-decoration:underline}
 .rank-rationale{width:100%;min-height:6.5rem;resize:vertical;font:inherit;font-size:13px;line-height:1.45;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:var(--surface)}
 .rank-table .rank-cell-rank .screening-select,
-.rank-table .rank-cell-pct .screening-select{width:100%;min-width:0}
+.rank-table .rank-cell-pct .screening-select{width:100%;min-width:0;max-width:100%;padding:6px 4px;text-align:center;font-variant-numeric:tabular-nums}
+.rank-table .rank-cell-rank input[type=number],
+.rank-table .rank-cell-pct input[type=number]{-moz-appearance:textfield}
+.rank-table .rank-cell-rank input[type=number]::-webkit-outer-spin-button,
+.rank-table .rank-cell-rank input[type=number]::-webkit-inner-spin-button,
+.rank-table .rank-cell-pct input[type=number]::-webkit-outer-spin-button,
+.rank-table .rank-cell-pct input[type=number]::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
 .question-stage{width:100%;max-width:none}
 .question-textarea{min-height:140px;resize:vertical;font-family:Spectral,Georgia,"Times New Roman",serif;font-size:16px;line-height:1.5}
 .question-textarea:disabled{opacity:.92;background:transparent;border-style:dashed}

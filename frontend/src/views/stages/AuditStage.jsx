@@ -416,7 +416,16 @@ export default function AuditStage({projectId, project, papers, llmConfigured, o
         setRescoreStatus(status);
         setRescoreError("");
       } catch (error) {
-        if (active) setRescoreError(error.message || "Could not load relevance rescore status.");
+        // Status poll is background-only; don't spam the page with raw 404/"Not Found".
+        if (active) {
+          const message = error.message || "";
+          if (message === "Not Found" || message.includes("(404)")) {
+            setRescoreError("");
+            setRescoreStatus(null);
+          } else {
+            setRescoreError(message || "Could not load relevance rescore status.");
+          }
+        }
       }
     }
     refreshRescoreStatus();
