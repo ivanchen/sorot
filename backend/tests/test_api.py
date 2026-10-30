@@ -159,6 +159,11 @@ def test_grokbot_api_reads_own_library_and_uploads_papers(client, monkeypatch):
     paper_data = papers_response.json()
     assert paper_data["papers"][0]["id"] == uploaded["id"]
     assert "Ranked lists hide how attributes combine." in paper_data["papers"][0]["paragraphs"][0]["text"]
+    summary_response = client.get(
+        f"{route}/{alice_project['id']}/papers?fields=summary", headers=headers
+    )
+    assert summary_response.status_code == 200
+    assert "paragraphs" not in summary_response.json()["papers"][0]
 
     added_response = client.post(
         f"{route}/{alice_project['id']}/papers",
@@ -167,7 +172,7 @@ def test_grokbot_api_reads_own_library_and_uploads_papers(client, monkeypatch):
     )
     assert added_response.status_code == 200
     assert added_response.json()["title"] == "Fake Paper"
-    assert client.get(f"{route}/{bob_project['id']}/papers", headers=headers).status_code == 404
+    assert client.get(f"{route}/{bob_project['id']}/papers", headers=headers).status_code == 403
 
 
 def test_grokbot_claim_audit_pending_accept_and_undo(client, monkeypatch):
@@ -207,10 +212,12 @@ def test_grokbot_claim_audit_pending_accept_and_undo(client, monkeypatch):
     )
     assert ok.status_code == 200
     body = ok.json()
-    assert body["verdict_source"] == "grokbot"
-    assert body["verdict"] == "correct"
-    assert body["ai_suggestion"]["batch_id"]
-    batch_id = body["batch_id"]
+    assert body["verdict_source"] is None
+    assert body["verdict"] is None
+    assert body["ai_review"]["status"] == "pending"
+    assert body["ai_review"]["verdict"] == "correct"
+    assert body["ai_review"]["batch_id"]
+    batch_id = body["ai_review"]["batch_id"]
 
     # Human verdict must not be overwritten
     client.put(
@@ -244,6 +251,15 @@ def test_grokbot_claim_audit_pending_accept_and_undo(client, monkeypatch):
     assert bulk.status_code == 200
     assert bulk.json()["updated"] == 1
     method_batch = bulk.json()["batch_id"]
+    pending_method = client.get(
+        f"/api/grokbot/v1/projects/{pid}/papers/{paper_id}", headers=headers
+    ).json()["claims"]
+    pending_method = next(c for c in pending_method if c["id"] == method["id"])
+    assert pending_method["verdict"] is None
+    assert pending_method["verdict_source"] is None
+    assert pending_method["ai_review"]["status"] == "pending"
+    assert pending_method["text"] == method["text"]
+    assert pending_method["quote"] == method["quote"]
 
     undo = client.post(
         f"/api/grokbot/v1/projects/{pid}/claims/bulk-audit/undo",
@@ -292,6 +308,302 @@ def test_grokbot_claim_audit_pending_accept_and_undo(client, monkeypatch):
     assert batch_id
 
 
+def test_grokbot_ai_review_is_idempotent_validated_and_human_accepted(client, monkeypatch):
+    from app import grokbot_write
+
+    monkeypatch.setattr(extract, "run_extraction", fake_run_extraction)
+    monkeypatch.setattr(
+        auth,
+        "settings",
+        replace(auth.settings, grokbot_api_key="test-grokbot-key", grokbot_username="alice"),
+    )
+    headers = {"Authorization": f"Bearer {auth.settings.grokbot_api_key}"}
+    login(client, "alice")
+    project = create_project(client)
+    paper = upload(client, project["id"]).json()
+    claim = next(c for c in paper["claims"] if c["column"] == "Problem")
+    path = (
+        f"/api/grokbot/v1/projects/{project['id']}/papers/{paper['id']}"
+        f"/claims/{claim['id']}/ai-review"
+    )
+    quote = "Ranked lists hide how attributes combine"
+    payload = {
+        "verdict": "partly_correct",
+        "confidence": "high",
+        "confidence_reason": "Evidence is exact.",
+        "evidence": [{"paragraph": 0, "page": 1, "quote": quote}],
+        "signals": {"quote_exact": False, "numbers_found": False, "hedge_missing": True},
+        "note": "The wording is a little strong.",
+        "suggested_fix": "Ranked lists can hide attribute combinations.",
+    }
+    bad_page = {**payload, "evidence": [{"paragraph": 0, "page": 2, "quote": quote}]}
+    assert client.patch(path, headers=headers, json=bad_page).status_code == 422
+
+    first = client.patch(path, headers=headers, json=payload)
+    assert first.status_code == 200
+    result = first.json()
+    first_batch = result["ai_review"]["batch_id"]
+    assert result["verdict"] is None
+    assert result["verdict_source"] is None
+    assert result["text"] == claim["text"]
+    assert result["quote"] == claim["quote"]
+    assert result["ai_review"]["signals"] == {
+        "quote_exact": True,
+        "numbers_found": True,
+        "hedge_missing": False,
+    }
+    assert result["ai_review"]["signals_mismatch"] is True
+
+    second = client.patch(path, headers=headers, json={**payload, "note": "Updated review"})
+    assert second.status_code == 200
+    second_batch = second.json()["ai_review"]["batch_id"]
+    assert second_batch != first_batch
+    old_undo = client.post(
+        f"/api/grokbot/v1/projects/{project['id']}/claims/ai-review/bulk/undo",
+        headers=headers,
+        json={"batch_id": first_batch},
+    )
+    assert old_undo.status_code == 200
+    assert old_undo.json()["cleared"] == 0
+    current = client.get(
+        f"/api/grokbot/v1/projects/{project['id']}/papers/{paper['id']}",
+        headers=headers,
+    ).json()["claims"]
+    current = next(item for item in current if item["id"] == claim["id"])
+    assert current["ai_review"]["note"] == "Updated review"
+    progress = client.get(
+        f"/api/grokbot/v1/projects/{project['id']}/audit/progress",
+        headers=headers,
+    )
+    assert progress.status_code == 200
+    assert progress.json()["ai_pending_review_count"] == 1
+    assert progress.json()["by_verdict"]["partly_correct"] == 1
+    assert progress.json()["by_confidence"]["high"] == 1
+
+    preview = client.get(
+        f"/api/projects/{project['id']}/ai-reviews/bulk-accept/preview"
+    )
+    assert preview.status_code == 200
+    assert [item["id"] for item in preview.json()["claims"]] == [claim["id"]]
+    bulk_accepted = client.post(
+        f"/api/projects/{project['id']}/ai-reviews/bulk-accept",
+        json={"claim_ids": [claim["id"]]},
+    )
+    assert bulk_accepted.status_code == 200
+    bulk_batch = bulk_accepted.json()["batch_id"]
+    assert bulk_accepted.json()["accepted_count"] == 1
+    bulk_undo = client.post(
+        f"/api/projects/{project['id']}/ai-reviews/bulk-accept/undo",
+        json={"batch_id": bulk_batch},
+    )
+    assert bulk_undo.status_code == 200
+    assert bulk_undo.json()["undone_ids"] == [claim["id"]]
+
+    accepted = client.post(
+        f"/api/projects/{project['id']}/claims/{claim['id']}/ai-review/accept",
+        json={},
+    )
+    assert accepted.status_code == 200
+    assert accepted.json()["verdict_source"] == "grokbot_accepted"
+    assert accepted.json()["verdict"] == "wrong"
+    assert accepted.json()["ai_review"]["status"] == "accepted"
+    method_claim = next(c for c in paper["claims"] if c["column"] == "Method")
+    method_review_path = (
+        f"/api/grokbot/v1/projects/{project['id']}/papers/{paper['id']}"
+        f"/claims/{method_claim['id']}/ai-review"
+    )
+    pending_method = client.patch(
+        method_review_path,
+        headers=headers,
+        json={
+            "verdict": "incorrect",
+            "confidence": "low",
+            "evidence": [
+                {"paragraph": 1, "page": 2, "quote": "qualitative study with 8 participants"}
+            ],
+        },
+    )
+    assert pending_method.status_code == 200
+    rejected = client.post(
+        f"/api/projects/{project['id']}/claims/{method_claim['id']}/ai-review/reject"
+    )
+    assert rejected.status_code == 200
+    assert rejected.json()["verdict"] is None
+    assert rejected.json()["ai_review"]["status"] == "rejected"
+    assert client.post(
+        f"/api/projects/{project['id']}/claims/{claim['id']}/ai-review/reject"
+    ).status_code == 409
+
+    audit_export = client.get(f"/api/projects/{project['id']}/audit-trail.csv")
+    assert audit_export.status_code == 200
+    assert "ai_review_suggested" in audit_export.text
+    assert "ai_review_accepted" in audit_export.text
+    assert "ai_review_rejected" in audit_export.text
+
+
+def test_grokbot_server_signals_and_rejection_keep_final_verdict_empty():
+    from app.grokbot_write import compute_review_signals
+
+    evidence = [{"quote": "The treatment may improve scores by 20%."}]
+    assert compute_review_signals("Treatment improved scores by 20%.", evidence) == {
+        "quote_exact": True,
+        "numbers_found": True,
+        "hedge_missing": True,
+    }
+    assert compute_review_signals("Treatment improved scores by 21%.", evidence)["numbers_found"] is False
+
+
+def test_grokbot_screening_bulk_project_undo_and_human_edit_routes(client, monkeypatch):
+    monkeypatch.setattr(extract, "run_extraction", fake_run_extraction)
+    monkeypatch.setattr(
+        auth,
+        "settings",
+        replace(auth.settings, grokbot_api_key="test-grokbot-key", grokbot_username="alice"),
+    )
+    headers = {"Authorization": f"Bearer {auth.settings.grokbot_api_key}"}
+    login(client, "alice")
+    project = create_project(client)
+    first = upload(client, project["id"]).json()
+    second = upload(client, project["id"]).json()
+    root = f"/api/grokbot/v1/projects/{project['id']}"
+    evidence = [{"paragraph": 0, "page": 1, "quote": "Ranked lists hide how attributes combine"}]
+
+    single_path = f"{root}/papers/{first['id']}/screening-suggestion"
+    payload = {
+        "decision": "backup",
+        "relevance": 2,
+        "confidence": "medium",
+        "reason": "Related method.",
+        "evidence": evidence,
+    }
+    created = client.put(single_path, headers=headers, json=payload)
+    assert created.status_code == 200
+    assert created.json()["screening"]["ai_suggestion"]["status"] == "pending"
+    deleted = client.delete(single_path, headers=headers)
+    assert deleted.status_code == 200
+    assert deleted.json()["screening"]["ai_suggestion"] is None
+
+    bulk = client.post(
+        f"{root}/screening-suggestion/bulk",
+        headers=headers,
+        json={
+            "items": [
+                {"paper_id": first["id"], **payload},
+                {"paper_id": second["id"], **payload},
+            ]
+        },
+    )
+    assert bulk.status_code == 200
+    assert bulk.json()["updated"] == 2
+    listed = client.get(f"{root}/papers?fields=summary", headers=headers).json()["papers"]
+    assert all(item["screening"]["decision"] == "" for item in listed)
+    undone = client.post(
+        f"{root}/screening-suggestion/bulk/undo",
+        headers=headers,
+        json={"batch_id": bulk.json()["batch_id"]},
+    )
+    assert undone.status_code == 200
+    assert undone.json()["cleared"] == 2
+
+    assert client.put(single_path, headers=headers, json=payload).status_code == 200
+    screening_rejected = client.post(
+        f"/api/projects/{project['id']}/papers/{first['id']}/screening-suggestion/reject"
+    )
+    assert screening_rejected.status_code == 200
+    assert screening_rejected.json()["screening"]["decision"] == ""
+    assert screening_rejected.json()["screening"]["ai_suggestion"]["status"] == "rejected"
+    manual = client.patch(
+        f"/api/projects/{project['id']}/papers/{first['id']}/screening",
+        json={"decision": "backup"},
+    )
+    assert manual.status_code == 200
+    suggestion_with_human_decision = client.put(single_path, headers=headers, json=payload)
+    assert suggestion_with_human_decision.status_code == 200
+    assert suggestion_with_human_decision.json()["screening"]["decision"] == "backup"
+    assert client.post(
+        f"/api/projects/{project['id']}/papers/{first['id']}/screening-suggestion/accept"
+    ).status_code == 409
+
+    claim = next(item for item in first["claims"] if item["column"] == "Problem")
+    claim_path = (
+        f"{root}/papers/{first['id']}/claims/{claim['id']}/ai-review"
+    )
+    assert client.patch(
+        claim_path,
+        headers=headers,
+        json={"verdict": "partly_correct", "evidence": evidence},
+    ).status_code == 200
+    edited = client.post(
+        f"/api/projects/{project['id']}/claims/{claim['id']}/ai-review/edit",
+        json={"text": "Edited by the human reviewer."},
+    )
+    assert edited.status_code == 200
+    assert edited.json()["text"] == "Edited by the human reviewer."
+    assert edited.json()["ai_review"]["status"] == "edited"
+    assert edited.json()["verdict"] is None
+
+    suggestions = client.post(
+        f"{root}/papers/{first['id']}/claim-suggestions",
+        headers=headers,
+        json={
+            "items": [
+                {
+                    "column": "Method",
+                    "kind": "extract",
+                    "text": "A study with eight participants.",
+                    "evidence": [
+                        {
+                            "paragraph": 1,
+                            "page": 2,
+                            "quote": "qualitative study with 8 participants",
+                        }
+                    ],
+                    "confidence": "high",
+                }
+            ]
+        },
+    )
+    assert suggestions.status_code == 200
+    project_undo = client.post(
+        f"{root}/claim-suggestions/undo",
+        headers=headers,
+        json={"batch_id": suggestions.json()["batch_id"]},
+    )
+    assert project_undo.status_code == 200
+    assert project_undo.json()["cleared"] == 1
+
+
+def test_grokbot_owner_status_rate_limit_and_body_limit(client, monkeypatch):
+    from app import grokbot_write
+
+    monkeypatch.setattr(
+        auth,
+        "settings",
+        replace(auth.settings, grokbot_api_key="test-grokbot-key", grokbot_username="alice"),
+    )
+    login(client, "alice")
+    project = create_project(client)
+    headers = {"Authorization": f"Bearer {auth.settings.grokbot_api_key}"}
+    root = f"/api/grokbot/v1/projects/{project['id']}"
+
+    assert client.get("/api/grokbot/v1/projects/999999/papers", headers=headers).status_code == 404
+    assert client.get(f"{root}/papers/999999", headers=headers).status_code == 404
+    assert client.post(
+        f"{root}/claims/ai-review/bulk",
+        headers=headers,
+        json={"items": [{"paper_id": 1, "claim_id": 1, "verdict": "invalid"}]},
+    ).status_code == 422
+
+    monkeypatch.setattr(grokbot_write, "RATE_LIMIT_PER_MINUTE", 0)
+    assert client.get("/api/grokbot/v1/projects", headers=headers).status_code == 429
+    too_large = client.post(
+        f"{root}/claims/ai-review/bulk",
+        headers={**headers, "Content-Type": "application/json"},
+        content=b"x" * (5 * 1024 * 1024 + 1),
+    )
+    assert too_large.status_code == 413
+
+
 def test_grokbot_claim_suggestions_create_undo_and_accept(client, monkeypatch):
     monkeypatch.setattr(extract, "run_extraction", fake_run_extraction)
     monkeypatch.setattr(
@@ -329,9 +641,8 @@ def test_grokbot_claim_suggestions_create_undo_and_accept(client, monkeypatch):
             ]
         },
     )
-    assert bad.status_code == 200
-    assert bad.json()["created"] == 0
-    assert bad.json()["errors"]
+    assert bad.status_code == 422
+    assert bad.json()["detail"]["errors"]
 
     ok = client.post(
         f"/api/grokbot/v1/projects/{pid}/papers/{paper_id}/claim-suggestions",
@@ -425,6 +736,7 @@ def test_grokbot_key_settings_create_rotate_and_revoke(client, session_factory, 
     assert client.get(projects_path, headers=first_headers).status_code == 200
     active_key = client.get(settings_path).json()["active_key"]
     assert active_key["prefix"] == first_key[:16]
+    assert active_key["last_used_at"] is not None
     assert "api_key" not in active_key
 
     with session_factory() as db:
@@ -865,7 +1177,8 @@ def test_screening_ai_suggest(client, monkeypatch):
             peer_reviewed="yes",
             categories=["domain", "technique"],
             relevance=3,
-            rationale="VIS paper on rankings.",
+            relevance_reason="VIS paper on rankings.",
+            relevance_basis="task",
         )
 
     fake_screening.called = False
@@ -875,6 +1188,9 @@ def test_screening_ai_suggest(client, monkeypatch):
     assert fake_screening.called
     assert updated["screening"]["venue"] == "ieee_vis"
     assert updated["screening"]["relevance"] == 3
+    assert updated["screening"]["relevance_basis"] == "task"
+    assert updated["screening"]["relevance_rubric_version"] == 2
+    assert updated["relevance_rubric_version"] == 2
     assert updated["screening"]["ai_filled"] is True
     assert updated["screening"]["relevance_reason"] == "VIS paper on rankings."
     assert "VIS" in updated["screening"]["ai_note"]
@@ -909,6 +1225,7 @@ def test_paper_screening_patch_and_discard_export(client, monkeypatch):
     assert s["peer_reviewed"] == "yes"
     assert s["categories"] == ["domain", "task"]
     assert s["relevance"] == 3
+    assert s["relevance_source"] == "human"
     assert s["decision"] == "core"
 
     reasoned = client.patch(
@@ -934,6 +1251,35 @@ def test_paper_screening_patch_and_discard_export(client, monkeypatch):
 
     preview = client.get(f"/api/projects/{pid}/review-preview").text
     assert "Fake Paper" not in preview
+
+
+def test_relevance_rescore_status_and_grokbot_paper_fields(client):
+    login(client)
+    project = create_project(client)
+    paper = client.post(f"/api/projects/{project['id']}/papers/sample").json()
+
+    status = client.get(f"/api/projects/{project['id']}/relevance/rescore-status")
+    assert status.status_code == 200
+    assert status.json()["rubric_version"] == 2
+    assert status.json()["total"] == 1
+
+    api_key = client.post("/api/integrations/grokbot/api-key").json()["api_key"]
+    headers = {"Authorization": f"Bearer {api_key}"}
+    papers = client.get(
+        f"/api/grokbot/v1/projects/{project['id']}/papers?fields=summary",
+        headers=headers,
+    )
+    assert papers.status_code == 200
+    item = next(row for row in papers.json()["papers"] if row["id"] == paper["id"])
+    assert item["relevance"] is None
+    assert item["relevance_basis"] == "none"
+    assert item["relevance_rubric_version"] == 0
+    progress = client.get(
+        f"/api/grokbot/v1/projects/{project['id']}/audit/progress",
+        headers=headers,
+    )
+    assert progress.status_code == 200
+    assert progress.json()["relevance_rescore"]["rubric_version"] == 2
 
 
 def test_projects_are_isolated_per_user(client, monkeypatch):

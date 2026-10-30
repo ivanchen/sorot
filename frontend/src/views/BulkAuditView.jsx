@@ -8,6 +8,7 @@ import {
   projectBulkAcceptPreviewApi,
   projectBulkAcceptUndoApi,
   projectClaimAiAcceptApi,
+  projectClaimAiReviewEditApi,
   projectClaimAiRejectApi,
   projectPaperClaimApi,
   projectReviewCsv,
@@ -24,6 +25,7 @@ const RISK_LABELS = {
   loose_quote: "Loose quote match",
   low_risk: "Low risk",
   new_claim_suggestion: "Missing claim suggestion",
+  ai_review: "Grokbot review",
 };
 
 function ProgressPanel({progress}) {
@@ -60,6 +62,14 @@ function ProgressPanel({progress}) {
         <div>
           <b style={{color: "var(--warn, #b45309)"}}>{progress.ai_pending_review_count || 0}</b>
           AI pending review
+        </div>
+        <div>
+          <b>{progress.ai_accepted_count || 0}</b>
+          AI accepted
+        </div>
+        <div>
+          <b>{progress.ai_rejected_count || 0}</b>
+          AI rejected
         </div>
       </div>
       <div className="progress" style={{marginTop: 8}}>
@@ -112,10 +122,17 @@ export default function BulkAuditView({projectId, onPapersChange}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [preview, setPreview] = useState(null);
+  const [aiReviewPreview, setAiReviewPreview] = useState(null);
+  const [aiBulkBatch, setAiBulkBatch] = useState(null);
   const [confirming, setConfirming] = useState(false);
   const [excludeBulk, setExcludeBulk] = useState(false);
   const [includeUnaudited, setIncludeUnaudited] = useState(false);
   const [filter, setFilter] = useState("all"); // all | ai_pending | unaudited
+  const [confidenceFilter, setConfidenceFilter] = useState("all");
+  const [verdictFilter, setVerdictFilter] = useState("all");
+  const [failedSignalsOnly, setFailedSignalsOnly] = useState(false);
+  const [editingAiReview, setEditingAiReview] = useState(false);
+  const [reviewEditText, setReviewEditText] = useState("");
 
   const reload = useCallback(async () => {
     const [queueBody, progressBody] = await Promise.all([
@@ -132,19 +149,26 @@ export default function BulkAuditView({projectId, onPapersChange}) {
   }, [reload]);
 
   const filteredQueue = useMemo(() => {
-    if (filter === "ai_pending") {
-      return queue.filter(
-        (item) => item.verdict_source === "grokbot" || item.origin === "grokbot_suggestion",
-      );
-    }
-    if (filter === "unaudited") {
-      return queue.filter((item) => !item.verdict && item.origin !== "grokbot_suggestion");
-    }
-    return queue;
-  }, [queue, filter]);
+    return queue.filter((item) => {
+      const review = item.ai_review || {};
+      if (filter === "ai_pending" && !review.status && item.origin !== "grokbot_suggestion" && item.verdict_source !== "grokbot") return false;
+      if (filter === "unaudited" && (item.verdict || item.origin === "grokbot_suggestion")) return false;
+      if (confidenceFilter !== "all" && review.confidence !== confidenceFilter) return false;
+      if (verdictFilter !== "all" && review.verdict !== verdictFilter) return false;
+      if (
+        failedSignalsOnly &&
+        !["quote_exact", "numbers_found", "hedge_missing"].some((signal) => review.signals?.[signal] === false || (signal === "hedge_missing" && review.signals?.[signal] === true))
+      ) return false;
+      return true;
+    });
+  }, [queue, filter, confidenceFilter, verdictFilter, failedSignalsOnly]);
 
   const safeIndex = Math.min(index, Math.max(0, filteredQueue.length - 1));
   const current = filteredQueue[safeIndex] || null;
+  useEffect(() => {
+    setEditingAiReview(false);
+    setReviewEditText(current?.ai_review?.suggested_fix || current?.text || "");
+  }, [current?.id, current?.ai_review?.suggested_fix, current?.text]);
   const live = useRef({current, queue: filteredQueue, busy, confirming, index: safeIndex});
   live.current = {current, queue: filteredQueue, busy, confirming, index: safeIndex};
 
@@ -223,6 +247,54 @@ export default function BulkAuditView({projectId, onPapersChange}) {
     }
   }
 
+  async function loadAiReviewPreview() {
+    setError("");
+    try {
+      setAiReviewPreview(await api(`/api/projects/${projectId}/ai-reviews/bulk-accept/preview`));
+    } catch (err) {
+      setError(err.message || "AI review preview failed");
+    }
+  }
+
+  async function confirmAiReviewBulkAccept() {
+    if (!aiReviewPreview?.claims?.length || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const result = await api(`/api/projects/${projectId}/ai-reviews/bulk-accept`, {
+        method: "POST",
+        body: JSON.stringify({claim_ids: aiReviewPreview.claims.map((claim) => claim.id)}),
+      });
+      setAiBulkBatch(result.batch_id);
+      setAiReviewPreview(null);
+      await reload();
+      onPapersChange?.();
+    } catch (err) {
+      setError(err.message || "Bulk AI review acceptance failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function undoAiReviewBulkAccept() {
+    if (!aiBulkBatch || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await api(`/api/projects/${projectId}/ai-reviews/bulk-accept/undo`, {
+        method: "POST",
+        body: JSON.stringify({batch_id: aiBulkBatch}),
+      });
+      setAiBulkBatch(null);
+      await reload();
+      onPapersChange?.();
+    } catch (err) {
+      setError(err.message || "Bulk AI review undo failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function confirmBulkAccept() {
     if (!preview?.claims?.length) {
       setConfirming(false);
@@ -283,7 +355,26 @@ export default function BulkAuditView({projectId, onPapersChange}) {
   }
 
   const currentIsNewSuggestion = current?.origin === "grokbot_suggestion";
-  const currentIsAiAudit = current?.verdict_source === "grokbot";
+  const currentIsAiAudit = current?.ai_review?.status === "pending" || current?.verdict_source === "grokbot";
+
+  async function saveAiReviewEdit() {
+    if (!current || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await api(projectClaimAiReviewEditApi(projectId, current.id), {
+        method: "POST",
+        body: JSON.stringify({text: reviewEditText}),
+      });
+      setEditingAiReview(false);
+      await reload();
+      onPapersChange?.();
+    } catch (err) {
+      setError(err.message || "Could not save AI review edit");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function undoBulk() {
     if (!progress?.bulk_accepted_count) return;
@@ -330,6 +421,14 @@ export default function BulkAuditView({projectId, onPapersChange}) {
             <button type="button" className="primary" disabled={busy} onClick={loadPreview}>
               Propose low-risk accept…
             </button>
+            <button type="button" disabled={busy} onClick={loadAiReviewPreview}>
+              Preview high-confidence AI accepts…
+            </button>
+            {aiBulkBatch ? (
+              <button type="button" disabled={busy} onClick={undoAiReviewBulkAccept}>
+                Undo AI batch
+              </button>
+            ) : null}
             <button
               type="button"
               disabled={busy || !progress?.bulk_accepted_count}
@@ -352,7 +451,7 @@ export default function BulkAuditView({projectId, onPapersChange}) {
             onClick={() => setFilter("ai_pending")}
           >
             AI pending review (
-            {queue.filter((i) => i.verdict_source === "grokbot" || i.origin === "grokbot_suggestion").length})
+            {queue.filter((i) => i.ai_review?.status === "pending" || i.verdict_source === "grokbot" || i.origin === "grokbot_suggestion").length})
           </button>
           <button
             type="button"
@@ -361,7 +460,50 @@ export default function BulkAuditView({projectId, onPapersChange}) {
           >
             Unaudited ({queue.filter((i) => !i.verdict && i.origin !== "grokbot_suggestion").length})
           </button>
+          <label className="row note" style={{gap: 4}}>
+            Confidence
+            <select value={confidenceFilter} onChange={(event) => setConfidenceFilter(event.target.value)}>
+              <option value="all">All</option>
+              <option value="high">High</option>
+              <option value="medium">Medium</option>
+              <option value="low">Low</option>
+            </select>
+          </label>
+          <label className="row note" style={{gap: 4}}>
+            AI verdict
+            <select value={verdictFilter} onChange={(event) => setVerdictFilter(event.target.value)}>
+              <option value="all">All</option>
+              <option value="incorrect">Incorrect</option>
+              <option value="not_found">Not found</option>
+              <option value="partly_correct">Partly correct</option>
+              <option value="correct">Correct</option>
+            </select>
+          </label>
+          <label className="row note" style={{gap: 4}}>
+            <input type="checkbox" checked={failedSignalsOnly} onChange={(event) => setFailedSignalsOnly(event.target.checked)} />
+            Failed signals
+          </label>
         </div>
+
+        {aiReviewPreview ? (
+          <div className="card" style={{marginTop: 12, background: "var(--bg)"}}>
+            <h3 style={{marginTop: 0}}>Preview AI-review bulk accept</h3>
+            <p className="note">
+              Accept only pending, high-confidence reviews with exact evidence and all claim numbers present.
+              Final verdicts become <code>grokbot_accepted</code>; this action is reversible.
+            </p>
+            <p>{aiReviewPreview.count} eligible review(s)</p>
+            {aiReviewPreview.claims.map((claim) => (
+              <p key={claim.id} className="note">{claim.paper_title} · {claim.column}: {claim.text}</p>
+            ))}
+            <div className="row">
+              <button type="button" className="primary" disabled={busy || !aiReviewPreview.count} onClick={confirmAiReviewBulkAccept}>
+                Accept {aiReviewPreview.count}
+              </button>
+              <button type="button" disabled={busy} onClick={() => setAiReviewPreview(null)}>Cancel</button>
+            </div>
+          </div>
+        ) : null}
 
         {confirming && preview ? (
           <div className="card" style={{marginTop: 12, background: "var(--bg)"}}>
@@ -427,7 +569,7 @@ export default function BulkAuditView({projectId, onPapersChange}) {
                 >
                   <span className="note">
                     {item.paper_title} · {item.column}
-                    {item.verdict_source === "grokbot" || item.origin === "grokbot_suggestion"
+                    {item.ai_review?.status === "pending" || item.verdict_source === "grokbot" || item.origin === "grokbot_suggestion"
                       ? " · AI pending"
                       : ""}
                     {item.risk_score ? ` · risk ${item.risk_score}` : ""}
@@ -446,8 +588,16 @@ export default function BulkAuditView({projectId, onPapersChange}) {
                       <span className="badge b-warn">AI-suggested, pending review</span>
                     ) : null}
                     {currentIsAiAudit ? (
-                      <span className="badge b-warn">AI-audited, pending review</span>
+                      <span className="badge b-warn">
+                        AI review: {current.ai_review?.verdict?.replaceAll("_", " ") || "pending"} · {current.ai_review?.confidence || "—"}
+                      </span>
                     ) : null}
+                    {current.verdict_source === "grokbot_accepted" ? (
+                      <span className="badge b-ok">Ivan accepted Grokbot</span>
+                    ) : current.verdict_source === "human" ? (
+                      <span className="badge b-ok">Human verdict</span>
+                    ) : null}
+                    {current.origin === "initial" ? <span className="badge b-muted">DeepSeek extracted</span> : null}
                     {current.verdict_source === "human" ? (
                       <span className="badge b-ok">Human</span>
                     ) : null}
@@ -463,6 +613,24 @@ export default function BulkAuditView({projectId, onPapersChange}) {
                 </p>
                 <p dangerouslySetInnerHTML={{__html: highlightNumbers(current.text)}} />
                 {current.quote ? <div className="quote">“{current.quote}”</div> : null}
+                {current.ai_review?.note ? (
+                  <div className="alert inf">Grokbot note: {current.ai_review.note}</div>
+                ) : null}
+                {current.ai_review?.confidence_reason ? (
+                  <p className="note">{current.ai_review.confidence_reason}</p>
+                ) : null}
+                {current.ai_review?.signals ? (
+                  <p className="note">
+                    Signals: quote exact {String(current.ai_review.signals.quote_exact)} · numbers found {String(current.ai_review.signals.numbers_found)} · hedge missing {String(current.ai_review.signals.hedge_missing)}
+                  </p>
+                ) : null}
+                {current.ai_review?.suggested_fix ? (
+                  <div className="alert warn">
+                    <b>Suggested fix</b>
+                    <div><del>{current.text}</del></div>
+                    <div><ins>{current.ai_review.suggested_fix}</ins></div>
+                  </div>
+                ) : null}
                 {current.ai_suggestion?.note ? (
                   <div className="alert inf">AI note: {current.ai_suggestion.note}</div>
                 ) : null}
@@ -479,8 +647,8 @@ export default function BulkAuditView({projectId, onPapersChange}) {
                     Suggested text: {current.ai_suggestion.suggested_text}
                   </div>
                 ) : null}
-                {current.ai_suggestion?.evidence?.length
-                  ? current.ai_suggestion.evidence.map((ev, i) => (
+                {(current.ai_review?.evidence || current.ai_suggestion?.evidence)?.length
+                  ? (current.ai_review?.evidence || current.ai_suggestion.evidence).map((ev, i) => (
                       <div key={i} className="quote">
                         Evidence p.{ev.page}: “{ev.quote}”
                       </div>
@@ -517,6 +685,22 @@ export default function BulkAuditView({projectId, onPapersChange}) {
                     <button type="button" className="danger" disabled={busy} onClick={rejectAi}>
                       Reject
                     </button>
+                    <button type="button" disabled={busy} onClick={() => setEditingAiReview((value) => !value)}>
+                      Edit
+                    </button>
+                    {editingAiReview ? (
+                      <div className="stack" style={{width: "100%"}}>
+                        <textarea
+                          aria-label="Edited AI review claim"
+                          rows={3}
+                          value={reviewEditText}
+                          onChange={(event) => setReviewEditText(event.target.value)}
+                        />
+                        <button type="button" className="primary" disabled={busy || !reviewEditText.trim()} onClick={saveAiReviewEdit}>
+                          Save edit
+                        </button>
+                      </div>
+                    ) : null}
                   </div>
                 ) : (
                   <div className="verdicts">

@@ -63,27 +63,81 @@ API is limited to the signed-in account that created the key:
 
 - `GET /api/grokbot/v1/projects` lists its projects.
 - `GET /api/grokbot/v1/projects/{project_id}/papers` (optional `?fields=summary`)
-  returns papers; omit `fields` for full paragraphs + claims.
+  returns papers with relevance score, reason, basis, and rubric version; omit
+  `fields` for full paragraphs + claims. `screening.relevance_history` retains
+  prior rubric scores.
 - `GET /api/grokbot/v1/projects/{project_id}/papers/{paper_id}` one full paper.
-- `GET /api/grokbot/v1/projects/{project_id}/audit/progress` audit counts.
+- `GET /api/grokbot/v1/projects/{project_id}/audit/progress` audit and relevance
+  rescore progress.
 - `POST /api/grokbot/v1/projects/{project_id}/papers` upload a candidate PDF
   (`multipart` field `file`).
 - Claim audit (AI pending review only; never overwrites human/bulk verdicts):
-  `PATCH .../papers/{paper_id}/claims/{claim_id}/audit`,
-  `POST .../claims/bulk-audit`, `POST .../claims/bulk-audit/undo`.
+  `PATCH .../papers/{paper_id}/claims/{claim_id}/ai-review`,
+  `POST .../claims/ai-review/bulk`, `POST .../claims/ai-review/bulk/undo`.
 - Screening suggestions (stored as `screening.ai_suggestion`, not `decision`):
-  `PUT .../papers/{paper_id}/screening-suggestion`, bulk + undo variants.
+  `PUT`/`DELETE .../papers/{paper_id}/screening-suggestion`,
+  `POST .../screening-suggestion/bulk`, `POST .../screening-suggestion/bulk/undo`.
 - Rankings for Literature review order:
   `PUT .../rankings` with `review_rank`, `closeness_pct`, `closeness_rationale`.
 - Completeness checklist (defaults; optional override in project settings):
   `GET .../completeness-checklist`.
 - Missing claim suggestions (pending Accept; not counted until accepted):
   `POST .../papers/{paper_id}/claim-suggestions`,
-  `POST .../papers/{paper_id}/claim-suggestions/undo` with `batch_id`.
+  `POST .../claim-suggestions/undo` with `batch_id`.
 
 Evidence quotes must be exact substrings of the cited paragraph or the API
 returns 422. Bulk requests allow at most 200 items; the API rate-limits about
-60 requests/minute per key.
+60 requests/minute per key and rejects request bodies larger than 5 MiB. Read
+the generated schema at `/openapi.json` or browse the interactive `/docs`.
+
+Example requests (set `SOROT_URL`, `GROKBOT_API_KEY`, and project/paper/claim IDs):
+
+```bash
+export SOROT_URL=https://sorot.ivanandhika.com
+export AUTH_HEADER="Authorization: Bearer ${GROKBOT_API_KEY}"
+
+curl -H "$AUTH_HEADER" \
+  "$SOROT_URL/api/grokbot/v1/projects/1/papers?fields=summary"
+
+curl -X PATCH -H "$AUTH_HEADER" -H "Content-Type: application/json" \
+  "$SOROT_URL/api/grokbot/v1/projects/1/papers/2/claims/3/ai-review" \
+  -d '{
+    "verdict": "partly_correct",
+    "confidence": "high",
+    "confidence_reason": "The wording overstates the result.",
+    "evidence": [{"paragraph": 2, "page": 3, "quote": "Exact text copied from the paragraph."}],
+    "note": "The paper describes a preliminary result.",
+    "suggested_fix": "The preliminary result suggests a possible improvement."
+  }'
+
+curl -X POST -H "$AUTH_HEADER" -H "Content-Type: application/json" \
+  "$SOROT_URL/api/grokbot/v1/projects/1/claims/ai-review/bulk" \
+  -d '{"items":[{"paper_id":2,"claim_id":3,"verdict":"correct","confidence":"high","evidence":[{"paragraph":2,"page":3,"quote":"Exact text copied from the paragraph."}]}]}'
+
+curl -X POST -H "$AUTH_HEADER" -H "Content-Type: application/json" \
+  "$SOROT_URL/api/grokbot/v1/projects/1/claims/ai-review/bulk/undo" \
+  -d '{"batch_id":"gb_batch_id_from_response"}'
+
+curl -X PUT -H "$AUTH_HEADER" -H "Content-Type: application/json" \
+  "$SOROT_URL/api/grokbot/v1/projects/1/papers/2/screening-suggestion" \
+  -d '{"decision":"core","relevance":3,"confidence":"high","reason":"Directly studies the review question.","evidence":[{"paragraph":2,"page":3,"quote":"Exact text copied from the paragraph."}]}'
+
+curl -X POST -H "$AUTH_HEADER" -H "Content-Type: application/json" \
+  "$SOROT_URL/api/grokbot/v1/projects/1/papers/2/claim-suggestions" \
+  -d '{"items":[{"column":"Method","kind":"extract","text":"Recruitment used mailing lists.","evidence":[{"paragraph":2,"page":3,"quote":"Exact text copied from the paragraph."}],"reason":"Recruitment details are missing.","checklist_item":"participants (n, siapa, rekrutmen)","confidence":"medium"}]}'
+
+curl -H "$AUTH_HEADER" \
+  "$SOROT_URL/api/grokbot/v1/projects/1/audit/progress"
+```
+
+For a suggestion response's `batch_id`, the undo endpoints are
+`POST /api/grokbot/v1/projects/{project_id}/claims/ai-review/bulk/undo`,
+`POST /api/grokbot/v1/projects/{project_id}/screening-suggestion/bulk/undo`,
+and `POST /api/grokbot/v1/projects/{project_id}/claim-suggestions/undo`.
+AI write routes only create or replace pending suggestions. They cannot change
+final claim verdicts, claim text/quotes, or `screening.decision`; only a signed-in
+human action can accept, reject, or edit a suggestion. The human audit log is
+available as `GET /api/projects/{project_id}/audit-trail.csv`.
 
 In the UI, Grokbot claim audits show as **AI-audited, pending review** and new
 claim suggestions as **AI-suggested, pending review** until you Accept, Reject,
@@ -154,6 +208,15 @@ Tests use in-memory SQLite and a fake DeepSeek response, so they need neither My
 ## Deploy (sorot.ivanandhika.com)
 
 Push to `main` runs [.github/workflows/deploy.yml](.github/workflows/deploy.yml): pytest → build `frontend/dist` → rsync to the server → `uv sync` + `alembic upgrade head` → restart.
+
+On startup, outdated relevance scores are queued in the background (three
+concurrent papers, with retries for DeepSeek errors). To run or retry manually
+from `backend/`, use `uv run rescore_relevance --all` or
+`uv run rescore_relevance --project <id>`. The project page also has a
+**Rescore relevance** button; progress is available at
+`GET /api/projects/{project_id}/relevance/rescore-status`. Rescoring preserves
+human screening decisions and notes and appends the previous score to
+`screening.relevance_history`.
 
 ### One-time server setup
 

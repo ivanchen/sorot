@@ -2,6 +2,17 @@
 
 from typing import Any
 
+RELEVANCE_RUBRIC_VERSION = 2
+RELEVANCE_BASIS_VALUES = frozenset(
+    {"method", "measure", "task", "encoding", "population", "theory", "context", "none"}
+)
+RELEVANCE_RUBRIC = """Score how useful this paper is for designing, justifying, or interpreting the project's study, given its RQ, method, and context. Do NOT require the paper to answer the RQ; no existing paper is expected to.
+- 3 = Core: directly usable for the study's design or argument — same/near task, method, measure, encoding, population, or a direct comparison the study builds on.
+- 2 = Supporting: relevant theme or context that supports the argument but is not used to design the study.
+- 1 = Peripheral: loosely related; at most a passing citation.
+- 0 = Exclude: off-topic.
+Return: relevance (0–3), relevance_reason (1–3 sentences naming what part of the study it informs: design / measure / task / encoding / population / theory), and relevance_basis (one of: method, measure, task, encoding, population, theory, context, none)."""
+
 TRUSTED_VENUES: list[tuple[str, str]] = [
     ("ieee_vis", "IEEE VIS (full and short papers)"),
     ("ieee_tvcg", "IEEE TVCG"),
@@ -40,7 +51,7 @@ CATEGORY_IDS = {cat_id for cat_id, _ in SCREENING_CATEGORIES}
 VENUE_TRUSTED_VALUES = frozenset({"yes", "no", "ask_staff"})
 PEER_REVIEWED_VALUES = frozenset({"yes", "no"})
 DECISION_VALUES = frozenset({"", "core", "backup", "discard"})
-RELEVANCE_VALUES = frozenset({1, 2, 3})
+RELEVANCE_VALUES = frozenset({0, 1, 2, 3})
 RELEVANCE_REASON_MAX = 800
 
 
@@ -53,6 +64,13 @@ def blank_screening() -> dict[str, Any]:
         "categories": [],
         "relevance": None,
         "relevance_reason": "",
+        "relevance_basis": "none",
+        "relevance_rubric_version": 0,
+        "relevance_scored_at": None,
+        "relevance_history": [],
+        "relevance_suggestion": None,
+        "relevance_source": "",
+        "relevance_reason_source": "",
         "decision": "",
     }
 
@@ -74,7 +92,7 @@ def normalize_screening(raw: dict | None) -> dict[str, Any]:
     if isinstance(cats, list):
         base["categories"] = [c for c in cats if isinstance(c, str) and c in CATEGORY_IDS]
     rel = raw.get("relevance")
-    if rel in (1, 2, 3):
+    if isinstance(rel, int) and not isinstance(rel, bool) and rel in RELEVANCE_VALUES:
         base["relevance"] = rel
     elif isinstance(rel, str) and rel.isdigit() and int(rel) in RELEVANCE_VALUES:
         base["relevance"] = int(rel)
@@ -83,6 +101,26 @@ def normalize_screening(raw: dict | None) -> dict[str, Any]:
     elif isinstance(raw.get("ai_note"), str):
         # Older suggestions stored the explanation only on the AI badge.
         base["relevance_reason"] = raw["ai_note"][:RELEVANCE_REASON_MAX]
+    basis = raw.get("relevance_basis")
+    base["relevance_basis"] = (
+        basis if isinstance(basis, str) and basis in RELEVANCE_BASIS_VALUES else "none"
+    )
+    version = raw.get("relevance_rubric_version")
+    if isinstance(version, int) and version >= 0:
+        base["relevance_rubric_version"] = version
+    elif base["relevance"] is not None:
+        base["relevance_rubric_version"] = 1
+    scored_at = raw.get("relevance_scored_at")
+    base["relevance_scored_at"] = scored_at if isinstance(scored_at, str) else None
+    history = raw.get("relevance_history")
+    if isinstance(history, list):
+        base["relevance_history"] = [entry for entry in history if isinstance(entry, dict)]
+    suggestion = raw.get("relevance_suggestion")
+    if isinstance(suggestion, dict):
+        base["relevance_suggestion"] = suggestion
+    for key in ("relevance_source", "relevance_reason_source"):
+        source = raw.get(key)
+        base[key] = source if isinstance(source, str) and source in {"ai", "human"} else ""
     dec = raw.get("decision") if isinstance(raw.get("decision"), str) else ""
     base["decision"] = dec if dec in DECISION_VALUES else ""
     base["ai_filled"] = bool(raw.get("ai_filled"))
@@ -94,6 +132,68 @@ def normalize_screening(raw: dict | None) -> dict[str, Any]:
     else:
         base["ai_suggestion"] = None
     return base
+
+
+def relevance_is_manually_overridden(raw: dict | None, screening: dict | None = None) -> bool:
+    current = screening or normalize_screening(raw)
+    return current["relevance_source"] == "human"
+
+
+def apply_relevance_result(
+    raw: dict | None,
+    *,
+    relevance: int,
+    reason: str,
+    basis: str,
+    scored_at: str,
+    previous_scored_at: str | None = None,
+    preserve_manual_relevance: bool = False,
+    preserve_manual_reason: bool = False,
+) -> dict[str, Any]:
+    """Apply a rubric result without replacing human-edited relevance or reason."""
+    screening = normalize_screening(raw)
+    updated = dict(raw or {})
+    updated.update(screening)
+    prior_relevance = screening["relevance"]
+    prior_version = screening["relevance_rubric_version"]
+    history = list(screening["relevance_history"])
+
+    if prior_relevance is not None and prior_version < RELEVANCE_RUBRIC_VERSION:
+        history.append(
+            {
+                "version": prior_version or 1,
+                "relevance": prior_relevance,
+                "reason": screening["relevance_reason"],
+                "basis": screening["relevance_basis"],
+                "scored_at": screening["relevance_scored_at"] or previous_scored_at or scored_at,
+            }
+        )
+
+    result = {
+        "relevance": relevance,
+        "reason": reason[:RELEVANCE_REASON_MAX],
+        "basis": basis if basis in RELEVANCE_BASIS_VALUES else "none",
+        "version": RELEVANCE_RUBRIC_VERSION,
+        "scored_at": scored_at,
+    }
+    if preserve_manual_relevance or relevance_is_manually_overridden(raw, screening):
+        updated["relevance_suggestion"] = result
+    else:
+        updated["relevance"] = relevance
+        updated["relevance_basis"] = result["basis"]
+        if (
+            screening["relevance_reason_source"] != "human"
+            and not preserve_manual_reason
+        ):
+            updated["relevance_reason"] = result["reason"]
+            updated["relevance_reason_source"] = "ai"
+        updated["relevance_source"] = "ai"
+        updated["relevance_suggestion"] = None
+
+    updated["relevance_rubric_version"] = RELEVANCE_RUBRIC_VERSION
+    updated["relevance_scored_at"] = scored_at
+    updated["relevance_history"] = history
+    return updated
 
 
 def defaults_for_venue(venue_id: str) -> tuple[str, str]:
@@ -144,12 +244,19 @@ def merge_screening_update(current: dict | None, patch: dict) -> dict[str, Any]:
         rel = patch["relevance"]
         if rel is None or rel == "":
             merged["relevance"] = None
+            merged["relevance_source"] = ""
+            merged["relevance_basis"] = "none"
         elif rel in RELEVANCE_VALUES:
             merged["relevance"] = rel
+            merged["relevance_source"] = "human"
+            merged["relevance_basis"] = "none"
         elif isinstance(rel, int) and rel in RELEVANCE_VALUES:
             merged["relevance"] = rel
+            merged["relevance_source"] = "human"
+            merged["relevance_basis"] = "none"
     if "relevance_reason" in patch and patch["relevance_reason"] is not None:
         merged["relevance_reason"] = str(patch["relevance_reason"])[:RELEVANCE_REASON_MAX]
+        merged["relevance_reason_source"] = "human"
     if "decision" in patch and patch["decision"] is not None:
         dec = patch["decision"]
         if dec in DECISION_VALUES:
@@ -183,9 +290,10 @@ def screening_options() -> dict:
         ],
         "peer_reviewed": [{"id": "yes", "label": "Yes"}, {"id": "no", "label": "No"}],
         "relevance": [
-            {"id": 3, "label": "3 — Relevant", "detail": "Directly addresses the research question."},
-            {"id": 2, "label": "2 — Related", "detail": "Useful background, not the core question."},
-            {"id": 1, "label": "1 — Weak", "detail": "Little connection to the research question."},
+            {"id": 3, "label": "3 — Core", "detail": "Directly usable for the study's design or argument."},
+            {"id": 2, "label": "2 — Supporting", "detail": "Supports the argument but does not design the study."},
+            {"id": 1, "label": "1 — Peripheral", "detail": "Loosely related; at most a passing citation."},
+            {"id": 0, "label": "0 — Exclude", "detail": "Off-topic for this study."},
         ],
         "decision": [
             {"id": "", "label": "—"},

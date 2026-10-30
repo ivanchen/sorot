@@ -10,7 +10,21 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker;
 function EvidenceStatus({activeClaim, paper, onPdf}) {
   if (!activeClaim) return null;
 
-  const pages = onPdf ? pagesOfRects(activeClaim) : pagesOf(activeClaim, paper);
+  const reviewEvidence = activeClaim.ai_review?.evidence || [];
+  const pages = reviewEvidence.length
+    ? [...new Set(reviewEvidence.map((item) => item.page))]
+    : onPdf
+      ? pagesOfRects(activeClaim)
+      : pagesOf(activeClaim, paper);
+
+  if (reviewEvidence.length) {
+    return (
+      <>
+        <span className="badge b-inf">Grokbot evidence</span> on p.{pages.join(", ")}.
+        {onPdf ? " Searching and highlighting the cited text below." : " Highlighted below."}
+      </>
+    );
+  }
 
   if (activeClaim.kind === "extract" && activeClaim.verification_status !== "not_found") {
     const loose = activeClaim.verification_status === "verified_loose";
@@ -236,6 +250,13 @@ function PdfPaperView({projectId, paperId, activeClaim, quoteScrollRef}) {
   );
 
   useEffect(() => {
+    const evidenceQuote = activeClaim?.ai_review?.evidence?.[0]?.quote;
+    if (!evidenceQuote || !pdfDoc || !width) return;
+    setSearchText(evidenceQuote);
+    runSearch(evidenceQuote);
+  }, [activeClaim?.id, activeClaim?.ai_review?.reviewed_at, pdfDoc, width, runSearch]);
+
+  useEffect(() => {
     if (!firstHighlightPage || !quoteScrollRef.current) return;
     quoteScrollRef.current.scrollIntoView({block: "center", behavior: "smooth"});
   }, [activeClaim?.id, firstHighlightPage, quoteScrollRef, pdfDoc]);
@@ -325,7 +346,17 @@ export default function PaperViewer({projectId, paper, activeClaim, title, onPap
   const [attachError, setAttachError] = useState(null);
   const [attaching, setAttaching] = useState(false);
 
-  const segments = activeClaim ? activeClaim.highlight_segments : [];
+  const segments = activeClaim?.ai_review?.evidence?.length
+    ? activeClaim.ai_review.evidence.flatMap((evidence) => {
+        const paragraph = paper.paragraphs[evidence.paragraph];
+        const start = paragraph?.text.indexOf(evidence.quote) ?? -1;
+        return start < 0
+          ? []
+          : [{paragraph: evidence.paragraph, start, end: start + evidence.quote.length}];
+      })
+    : activeClaim
+      ? activeClaim.highlight_segments
+      : [];
   const rangesByParagraph = {};
   segments.forEach((segment) => {
     (rangesByParagraph[segment.paragraph] ||= []).push(segment);

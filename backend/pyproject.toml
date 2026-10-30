@@ -18,6 +18,9 @@ dependencies = [
     "uvicorn[standard]>=0.54.0",
 ]
 
+[project.scripts]
+rescore_relevance = "app.rescore_relevance:main"
+
 [dependency-groups]
 dev = [
     "httpx>=0.28.1",

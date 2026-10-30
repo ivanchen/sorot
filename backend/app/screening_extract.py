@@ -1,6 +1,7 @@
 """DeepSeek suggests venue, trust flags, categories, and relevance from paper text."""
 
 import json
+from datetime import datetime, timezone
 from typing import Literal
 
 from pydantic import BaseModel, Field, ValidationError
@@ -18,6 +19,7 @@ from app.screening import (
     CATEGORY_IDS,
     RELEVANCE_REASON_MAX,
     VENUE_IDS,
+    apply_relevance_result,
     blank_screening,
     defaults_for_venue,
     normalize_screening,
@@ -67,8 +69,9 @@ OUTPUT_EXAMPLE = {
     "venue_trusted": "yes",
     "peer_reviewed": "yes",
     "categories": ["technique", "task"],
-    "relevance": 2,
-    "rationale": "Paper overlaps the RQ on X but not Y, so relevance 2.",
+    "relevance": 3,
+    "relevance_reason": "This informs the study's task design by comparing the same ranking task.",
+    "relevance_basis": "task",
 }
 
 
@@ -81,8 +84,11 @@ class ScreeningSuggestion(BaseModel):
     venue_trusted: Literal["yes", "no", "ask_staff", ""] = ""
     peer_reviewed: Literal["yes", "no", ""] = ""
     categories: list[CATEGORY_LITERAL] = Field(default_factory=list)
-    relevance: Literal[1, 2, 3] | None = None
-    rationale: str = ""
+    relevance: Literal[0, 1, 2, 3]
+    relevance_reason: str
+    relevance_basis: Literal[
+        "method", "measure", "task", "encoding", "population", "theory", "context", "none"
+    ]
 
 
 def _truncate_paper_text(paragraphs: list[ParsedParagraph]) -> str:
@@ -137,22 +143,57 @@ def run_screening_suggestion(
     raise ExtractionError(f"DeepSeek returned unusable screening output twice. {problem}")
 
 
-def screening_from_ai(suggestion: ScreeningSuggestion, existing: dict | None = None) -> dict[str, object]:
+def screening_from_ai(
+    suggestion: ScreeningSuggestion,
+    existing: dict | None = None,
+    *,
+    previous_scored_at: str | None = None,
+    preserve_manual_relevance: bool = False,
+    preserve_manual_reason: bool = False,
+) -> dict[str, object]:
     """Map model output to stored screening; preserve student decision."""
     prior = normalize_screening(existing)
     venue = suggestion.venue or ""
     if venue not in VENUE_IDS and venue != "other":
         venue = "other" if suggestion.venue_other.strip() else ""
     merged = blank_screening()
+    merged.update(
+        {
+            key: prior[key]
+            for key in (
+                "relevance",
+                "relevance_reason",
+                "relevance_basis",
+                "relevance_rubric_version",
+                "relevance_scored_at",
+                "relevance_history",
+                "relevance_suggestion",
+                "relevance_source",
+                "relevance_reason_source",
+                "ai_suggestion",
+            )
+        }
+    )
+    merged["ai_filled"] = prior["ai_filled"]
+    merged["ai_note"] = prior["ai_note"]
     merged["decision"] = prior.get("decision") or ""
     merged["venue"] = venue
     merged["venue_other"] = (suggestion.venue_other or "")[:512]
     merged["venue_trusted"] = suggestion.venue_trusted or ""
     merged["peer_reviewed"] = suggestion.peer_reviewed or ""
     merged["categories"] = [c for c in suggestion.categories if c in CATEGORY_IDS]
-    merged["relevance"] = suggestion.relevance
-    reason = (suggestion.rationale or "")[:RELEVANCE_REASON_MAX]
-    merged["relevance_reason"] = reason
+    reason = suggestion.relevance_reason[:RELEVANCE_REASON_MAX]
+    scored_at = datetime.now(timezone.utc).isoformat()
+    merged = apply_relevance_result(
+        merged,
+        relevance=suggestion.relevance,
+        reason=reason,
+        basis=suggestion.relevance_basis,
+        scored_at=scored_at,
+        previous_scored_at=previous_scored_at,
+        preserve_manual_relevance=preserve_manual_relevance,
+        preserve_manual_reason=preserve_manual_reason,
+    )
     if not merged["venue_trusted"] and merged["venue"]:
         vt, _ = defaults_for_venue(merged["venue"])
         merged["venue_trusted"] = vt

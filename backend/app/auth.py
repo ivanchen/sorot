@@ -3,7 +3,6 @@
 import hashlib
 import hmac
 import secrets
-from datetime import datetime
 
 from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy import select
@@ -11,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.db import get_db
-from app.models import ApiKey, User
+from app.models import ApiKey, User, utc_now
 
 SCRYPT_N = 2**14
 SCRYPT_R = 8
@@ -60,6 +59,8 @@ def grokbot_user(request: Request, db: Session = Depends(get_db)) -> User:
         select(ApiKey).where(ApiKey.token_hash == token_hash, ApiKey.revoked_at.is_(None))
     )
     if api_key is not None:
+        api_key.last_used_at = utc_now()
+        db.commit()
         return api_key.user
 
     # Keep existing environment-configured integrations working during migration.

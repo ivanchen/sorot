@@ -6,6 +6,7 @@ const API_KEY_PATH = "/api/integrations/grokbot/api-key";
 
 export default function GrokbotApiSettingsPage({username, onLogout}) {
   const [activeKey, setActiveKey] = useState(null);
+  const [recentActivity, setRecentActivity] = useState([]);
   const [newKey, setNewKey] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -15,6 +16,7 @@ export default function GrokbotApiSettingsPage({username, onLogout}) {
     try {
       const data = await api(API_KEY_PATH);
       setActiveKey(data.active_key);
+      setRecentActivity(data.recent_activity || []);
     } catch (error) {
       setNotice({kind: "bad", text: error.message || "Could not load API key status."});
     } finally {
@@ -32,7 +34,7 @@ export default function GrokbotApiSettingsPage({username, onLogout}) {
     setNotice(null);
     try {
       const data = await api(API_KEY_PATH, {method: "POST"});
-      setActiveKey({prefix: data.prefix, created_at: data.created_at});
+      setActiveKey({prefix: data.prefix, created_at: data.created_at, last_used_at: null});
       setNewKey(data.api_key);
       setNotice({kind: "ok", text: "API key created. Copy it now; it will not be shown again."});
     } catch (error) {
@@ -99,6 +101,9 @@ export default function GrokbotApiSettingsPage({username, onLogout}) {
                 Active key: <code>{activeKey.prefix}…</code>
                 {activeKey.created_at ? ` · created ${new Date(activeKey.created_at).toLocaleString()}` : ""}
               </p>
+              <p className="note">
+                Last used: {activeKey.last_used_at ? new Date(activeKey.last_used_at).toLocaleString() : "Never"}
+              </p>
               <p className="note">For security, Sorot stores only a hash. The full key is shown once when generated.</p>
             </>
           ) : (
@@ -129,16 +134,16 @@ export default function GrokbotApiSettingsPage({username, onLogout}) {
           <p>Send the key using the <code>Authorization: Bearer &lt;key&gt;</code> header.</p>
           <ul>
             <li><code>GET /api/grokbot/v1/projects</code> — list projects.</li>
-            <li><code>GET .../papers?fields=summary</code> — light paper list; omit <code>fields</code> for full text.</li>
+            <li><code>GET .../papers?fields=summary</code> — light paper list with relevance score, reason, basis, and rubric version; omit <code>fields</code> for full text.</li>
             <li><code>GET .../papers/&lt;paper_id&gt;</code> — one full paper.</li>
-            <li><code>GET .../audit/progress</code> — unaudited / AI-pending / human counts.</li>
+            <li><code>GET .../audit/progress</code> — audit counts and relevance rescore progress.</li>
             <li><code>POST .../papers</code> — upload PDF (<code>file</code> multipart).</li>
-            <li><code>PATCH .../papers/&lt;paper_id&gt;/claims/&lt;claim_id&gt;/audit</code> — AI claim audit (pending review).</li>
-            <li><code>POST .../claims/bulk-audit</code> and <code>.../bulk-audit/undo</code>.</li>
-            <li><code>PUT .../papers/&lt;paper_id&gt;/screening-suggestion</code> (+ bulk / undo).</li>
+            <li><code>PATCH .../papers/&lt;paper_id&gt;/claims/&lt;claim_id&gt;/ai-review</code> — pending AI claim review.</li>
+            <li><code>POST .../claims/ai-review/bulk</code> and <code>.../ai-review/bulk/undo</code>.</li>
+            <li><code>PUT</code>/<code>DELETE .../papers/&lt;paper_id&gt;/screening-suggestion</code> (+ bulk / undo).</li>
             <li><code>PUT .../rankings</code> — closeness order for Literature review.</li>
             <li><code>GET .../completeness-checklist</code> — per-column missing-claim checklist.</li>
-            <li><code>POST .../papers/&lt;paper_id&gt;/claim-suggestions</code> (+ <code>.../undo</code>) — missing claims pending Accept.</li>
+            <li><code>POST .../papers/&lt;paper_id&gt;/claim-suggestions</code> and <code>POST .../claim-suggestions/undo</code>.</li>
           </ul>
           <p className="note">
             Writes are AI suggestions only. Students Accept or Reject them in Sorot. Evidence quotes must
@@ -149,6 +154,19 @@ export default function GrokbotApiSettingsPage({username, onLogout}) {
             Keep the key private. Anyone who has it can access the papers in your account and add PDFs.
             Use HTTPS when connecting over a network.
           </p>
+          <h3>Recent Grokbot activity</h3>
+          {recentActivity.length ? (
+            <ul>
+              {recentActivity.map((event, index) => (
+                <li key={`${event.created_at}-${event.entity_id}-${index}`}>
+                  {event.action} · {event.entity_type} #{event.entity_id}
+                  {event.created_at ? ` · ${new Date(event.created_at).toLocaleString()}` : ""}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="note">No Grokbot activity yet.</p>
+          )}
         </section>
       </main>
     </div>
