@@ -4,6 +4,7 @@ export const PROJECT_STAGES = [
   {id: "question", label: "Question", gate: true},
   {id: "literature", label: "Literature", gate: false},
   {id: "audit", label: "Audit", gate: true},
+  {id: "rank", label: "Rank", gate: false},
   {id: "review", label: "Literature review", gate: false},
 ];
 

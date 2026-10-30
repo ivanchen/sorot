@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 
+from app.grokbot_write import ORIGIN_GROKBOT_SUGGESTION, is_ai_pending_review, is_pending_claim_suggestion
 from app.models import Claim, Paper
 
 # Higher score = riskier = shown first in the queue.
@@ -11,6 +12,7 @@ RISK_PARTIAL = 50
 RISK_INFERENCE = 40
 RISK_NUMBER_WARNINGS = 30
 RISK_LOOSE_QUOTE = 10
+RISK_NEW_SUGGESTION = 35
 
 
 @dataclass(frozen=True)
@@ -40,12 +42,17 @@ def claim_risk(claim: Claim) -> RiskInfo:
     if claim.verification_status == "verified_loose":
         score += RISK_LOOSE_QUOTE
         reasons.append("loose_quote")
+    if is_pending_claim_suggestion(claim):
+        score += RISK_NEW_SUGGESTION
+        reasons.append("new_claim_suggestion")
     return RiskInfo(score=score, reasons=reasons)
 
 
 def is_low_risk_for_bulk(claim: Claim) -> bool:
     """Safe to propose bulk-accept: quote found and model says quote supports note."""
     if claim.verdict is not None:
+        return False
+    if is_pending_claim_suggestion(claim):
         return False
     if claim.kind != "extract":
         return False
@@ -62,7 +69,8 @@ def unaudited_claims(papers: list[Paper]) -> list[tuple[Paper, Claim, RiskInfo]]
     items: list[tuple[Paper, Claim, RiskInfo]] = []
     for paper in papers:
         for claim in paper.claims:
-            if claim.verdict is None:
+            # Include never-audited, Grokbot audit pending, and new claim suggestions.
+            if is_ai_pending_review(claim) or claim.verdict is None:
                 items.append((paper, claim, claim_risk(claim)))
     items.sort(key=lambda row: (-row[2].score, row[0].id, row[1].position, row[1].id))
     return items
@@ -78,31 +86,46 @@ def low_risk_candidates(papers: list[Paper]) -> list[tuple[Paper, Claim]]:
     return items
 
 
+def _countable(claims: list[Claim]) -> list[Claim]:
+    return [claim for claim in claims if claim.origin != ORIGIN_GROKBOT_SUGGESTION]
+
+
 def paper_progress(paper: Paper) -> dict:
     claims = paper.claims
-    total = len(claims)
+    countable = _countable(claims)
+    total = len(countable)
     human_correct = sum(
-        1 for claim in claims if claim.verdict == "correct" and claim.verdict_source != "bulk"
+        1
+        for claim in countable
+        if claim.verdict == "correct" and claim.verdict_source not in ("bulk", "grokbot")
     )
-    bulk_accepted = sum(1 for claim in claims if claim.verdict_source == "bulk")
-    wrong = sum(1 for claim in claims if claim.verdict == "wrong")
-    unsure = sum(1 for claim in claims if claim.verdict == "unsure")
-    audited = sum(1 for claim in claims if claim.verdict)
-    unaudited = total - audited
+    bulk_accepted = sum(1 for claim in countable if claim.verdict_source == "bulk")
+    ai_pending = sum(1 for claim in claims if is_ai_pending_review(claim))
+    wrong = sum(1 for claim in countable if claim.verdict == "wrong" and claim.verdict_source != "grokbot")
+    unsure = sum(1 for claim in countable if claim.verdict == "unsure" and claim.verdict_source != "grokbot")
+    human_or_bulk = sum(
+        1 for claim in countable if claim.verdict and claim.verdict_source != "grokbot"
+    )
+    unaudited = sum(
+        1 for claim in countable if claim.verdict is None and not is_ai_pending_review(claim)
+    )
     return {
         "paper_id": paper.id,
         "title": paper.title or paper.filename,
         "filename": paper.filename,
         "claim_count": total,
-        "audited_count": audited,
+        "audited_count": human_or_bulk,
         "unaudited_count": unaudited,
+        "ai_pending_review_count": ai_pending,
         "human_correct_count": human_correct,
         "bulk_accepted_count": bulk_accepted,
         "wrong_count": wrong,
         "unsure_count": unsure,
-        "correct_count": sum(1 for claim in claims if claim.verdict == "correct"),
-        "not_found_count": sum(1 for claim in claims if claim.verification_status == "not_found"),
-        "complete": total > 0 and unaudited == 0,
+        "correct_count": sum(
+            1 for claim in countable if claim.verdict == "correct" and claim.verdict_source != "grokbot"
+        ),
+        "not_found_count": sum(1 for claim in countable if claim.verification_status == "not_found"),
+        "complete": total > 0 and unaudited == 0 and ai_pending == 0,
     }
 
 
@@ -114,6 +137,7 @@ def overall_progress(papers: list[Paper]) -> dict:
         "claim_count": sum(row["claim_count"] for row in per_paper),
         "audited_count": sum(row["audited_count"] for row in per_paper),
         "unaudited_count": sum(row["unaudited_count"] for row in per_paper),
+        "ai_pending_review_count": sum(row["ai_pending_review_count"] for row in per_paper),
         "human_correct_count": sum(row["human_correct_count"] for row in per_paper),
         "bulk_accepted_count": sum(row["bulk_accepted_count"] for row in per_paper),
         "wrong_count": sum(row["wrong_count"] for row in per_paper),

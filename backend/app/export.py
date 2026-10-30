@@ -50,6 +50,11 @@ def claims_for_export(
 ) -> dict[str, list[Claim]]:
     grouped: dict[str, list[Claim]] = {column: [] for column in COLUMN_NAMES}
     for claim in paper.claims:
+        if claim.verdict_source == "grokbot":
+            # AI-pending suggestions are not human-verified export rows.
+            if include_unaudited:
+                grouped.setdefault(claim.column_name, []).append(claim)
+            continue
         if claim.verdict == "correct":
             if exclude_bulk and claim.verdict_source == "bulk":
                 continue
@@ -97,6 +102,18 @@ def paper_markdown(
     lines = [f"### {paper.title or paper.filename}", ""]
     if paper.authors or paper.year:
         lines += [f"{paper.authors} ({paper.year or 'n.d.'})", ""]
+    if paper.closeness_pct is not None or paper.closeness_rationale or paper.review_rank is not None:
+        bits = []
+        if paper.review_rank is not None:
+            bits.append(f"rank {paper.review_rank}")
+        if paper.closeness_pct is not None:
+            bits.append(f"closeness {paper.closeness_pct}%")
+        if bits:
+            lines.append(f"*{' · '.join(bits)}*")
+            lines.append("")
+        if paper.closeness_rationale:
+            lines.append(f"**Closeness rationale:** {paper.closeness_rationale.strip()}")
+            lines.append("")
     grouped = claims_for_export(
         paper, exclude_bulk=exclude_bulk, include_unaudited=include_unaudited
     )
@@ -139,7 +156,15 @@ def _column_export_text(
 
 
 def exportable_papers(papers: list[Paper]) -> list[Paper]:
-    return [paper for paper in papers if not is_discarded(paper.screening)]
+    active = [paper for paper in papers if not is_discarded(paper.screening)]
+
+    def sort_key(paper: Paper) -> tuple:
+        rank = paper.review_rank
+        if rank is None:
+            return (1, paper.id)
+        return (0, rank, paper.id)
+
+    return sorted(active, key=sort_key)
 
 
 def _screening_csv_cells(paper: Paper) -> list[str]:
@@ -154,6 +179,9 @@ def _screening_csv_cells(paper: Paper) -> list[str]:
         str(rel) if rel != "" else "",
         s.get("relevance_reason") or "",
         s["decision"],
+        "" if paper.review_rank is None else str(paper.review_rank),
+        "" if paper.closeness_pct is None else str(paper.closeness_pct),
+        paper.closeness_rationale or "",
     ]
 
 
@@ -165,6 +193,9 @@ SCREENING_CSV_HEADERS = [
     "relevance",
     "relevance_reason",
     "decision",
+    "review_rank",
+    "closeness_pct",
+    "closeness_rationale",
 ]
 
 

@@ -128,10 +128,23 @@ export default function GrokbotApiSettingsPage({username, onLogout}) {
           <h3>Connect Grokbot</h3>
           <p>Send the key using the <code>Authorization: Bearer &lt;key&gt;</code> header.</p>
           <ul>
-            <li><code>GET /api/grokbot/v1/projects</code> — list your projects.</li>
-            <li><code>GET /api/grokbot/v1/projects/&lt;id&gt;/papers</code> — read paper text, notes, and screening.</li>
-            <li><code>POST /api/grokbot/v1/projects/&lt;id&gt;/papers</code> — upload a candidate PDF as multipart field <code>file</code>.</li>
+            <li><code>GET /api/grokbot/v1/projects</code> — list projects.</li>
+            <li><code>GET .../papers?fields=summary</code> — light paper list; omit <code>fields</code> for full text.</li>
+            <li><code>GET .../papers/&lt;paper_id&gt;</code> — one full paper.</li>
+            <li><code>GET .../audit/progress</code> — unaudited / AI-pending / human counts.</li>
+            <li><code>POST .../papers</code> — upload PDF (<code>file</code> multipart).</li>
+            <li><code>PATCH .../papers/&lt;paper_id&gt;/claims/&lt;claim_id&gt;/audit</code> — AI claim audit (pending review).</li>
+            <li><code>POST .../claims/bulk-audit</code> and <code>.../bulk-audit/undo</code>.</li>
+            <li><code>PUT .../papers/&lt;paper_id&gt;/screening-suggestion</code> (+ bulk / undo).</li>
+            <li><code>PUT .../rankings</code> — closeness order for Literature review.</li>
+            <li><code>GET .../completeness-checklist</code> — per-column missing-claim checklist.</li>
+            <li><code>POST .../papers/&lt;paper_id&gt;/claim-suggestions</code> (+ <code>.../undo</code>) — missing claims pending Accept.</li>
           </ul>
+          <p className="note">
+            Writes are AI suggestions only. Students Accept or Reject them in Sorot. Evidence quotes must
+            match the paper text exactly. New claim suggestions use origin <code>grokbot_suggestion</code> and
+            are not counted until Accepted.
+          </p>
           <p className="note">
             Keep the key private. Anyone who has it can access the papers in your account and add PDFs.
             Use HTTPS when connecting over a network.

@@ -6,6 +6,7 @@ import ProjectShell from "../layouts/ProjectShell.jsx";
 import QuestionStage from "./stages/QuestionStage.jsx";
 import LiteratureStage from "./stages/LiteratureStage.jsx";
 import AuditStage from "./stages/AuditStage.jsx";
+import RankStage from "./stages/RankStage.jsx";
 import ReviewStage from "./stages/ReviewStage.jsx";
 
 function defaultStage(project, papers) {
@@ -51,7 +52,7 @@ export default function ProjectWorkspace({username, onLogout}) {
 
   useEffect(() => {
     const fromUrl = searchParams.get("stage");
-    if (fromUrl && ["question", "literature", "audit", "review"].includes(fromUrl)) {
+    if (fromUrl && ["question", "literature", "audit", "rank", "review"].includes(fromUrl)) {
       setStage(fromUrl);
     }
   }, [searchParams]);
@@ -92,6 +93,14 @@ export default function ProjectWorkspace({username, onLogout}) {
           ? `${papers.length - activePapers.length} discarded`
           : "No papers",
     },
+    rank: {
+      done:
+        activePapers.length > 0 &&
+        activePapers.every((p) => p.review_rank != null && p.closeness_pct != null),
+      text: activePapers.length
+        ? `${activePapers.filter((p) => p.review_rank != null && p.closeness_pct != null).length} of ${activePapers.length} ranked`
+        : "No papers",
+    },
     review: {done: allAudited && activePapers.length > 0, text: "Export matrix"},
   };
 
@@ -118,6 +127,9 @@ export default function ProjectWorkspace({username, onLogout}) {
           llmConfigured={llmConfigured}
           onPapersChange={loadPapers}
         />
+      )}
+      {stage === "rank" && (
+        <RankStage projectId={projectId} papers={papers} onPapersChange={loadPapers} />
       )}
       {stage === "review" && <ReviewStage projectId={projectId} project={project} papers={papers} />}
     </ProjectShell>

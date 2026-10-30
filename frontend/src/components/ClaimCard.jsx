@@ -11,7 +11,11 @@ export default function ClaimCard({
   onCorrectionChange,
   onReverifyClaim,
   reverifying,
+  onAcceptAi,
+  onRejectAi,
+  aiBusy,
 }) {
+  const pendingNewClaim = claim.origin === "grokbot_suggestion";
   const addonBadge =
     claim.origin === "gap_review" ? (
       <span className="badge b-inf">Suggested add-on</span>
@@ -20,6 +24,11 @@ export default function ClaimCard({
     ) : null;
   const bulkBadge =
     claim.verdict_source === "bulk" ? <span className="badge b-inf">Bulk-accepted</span> : null;
+  const grokbotBadge = pendingNewClaim ? (
+    <span className="badge b-warn">AI-suggested, pending review</span>
+  ) : claim.verdict_source === "grokbot" ? (
+    <span className="badge b-warn">AI-audited, pending review</span>
+  ) : null;
   let badge = null;
   let extra = null;
 
@@ -147,6 +156,7 @@ export default function ClaimCard({
     >
       {addonBadge}
       {bulkBadge}
+      {grokbotBadge}
       {badge}
       {body}
       {extra}
@@ -190,6 +200,29 @@ export default function ClaimCard({
           )}
         </div>
       )}
+      {pendingNewClaim && (onAcceptAi || onRejectAi) ? (
+        <div className="row" style={{marginTop: 8, gap: 8, flexWrap: "wrap"}} onClick={(e) => e.stopPropagation()}>
+          {claim.ai_suggestion?.reason ? (
+            <div className="alert inf" style={{width: "100%"}}>
+              {claim.ai_suggestion.checklist_item
+                ? `${claim.ai_suggestion.checklist_item}: `
+                : ""}
+              {claim.ai_suggestion.reason}
+            </div>
+          ) : null}
+          {onAcceptAi ? (
+            <button type="button" className="primary" disabled={aiBusy} onClick={() => onAcceptAi(claim.id)}>
+              Accept
+            </button>
+          ) : null}
+          {onRejectAi ? (
+            <button type="button" className="danger" disabled={aiBusy} onClick={() => onRejectAi(claim.id)}>
+              Reject
+            </button>
+          ) : null}
+          <span className="note">Or edit text/quote and mark a verdict below.</span>
+        </div>
+      ) : null}
       <div className="verdicts">
         {Object.entries(VERDICT_LABELS).map(([value, label]) => (
           <button

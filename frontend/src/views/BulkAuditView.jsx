@@ -7,6 +7,8 @@ import {
   projectBulkAcceptApi,
   projectBulkAcceptPreviewApi,
   projectBulkAcceptUndoApi,
+  projectClaimAiAcceptApi,
+  projectClaimAiRejectApi,
   projectPaperClaimApi,
   projectReviewCsv,
   projectReviewMd,
@@ -21,6 +23,7 @@ const RISK_LABELS = {
   number_warnings: "Numbers missing from quote",
   loose_quote: "Loose quote match",
   low_risk: "Low risk",
+  new_claim_suggestion: "Missing claim suggestion",
 };
 
 function ProgressPanel({progress}) {
@@ -53,6 +56,10 @@ function ProgressPanel({progress}) {
         <div>
           <b>{progress.low_risk_pending_count}</b>
           Low-risk pending
+        </div>
+        <div>
+          <b style={{color: "var(--warn, #b45309)"}}>{progress.ai_pending_review_count || 0}</b>
+          AI pending review
         </div>
       </div>
       <div className="progress" style={{marginTop: 8}}>
@@ -108,6 +115,7 @@ export default function BulkAuditView({projectId, onPapersChange}) {
   const [confirming, setConfirming] = useState(false);
   const [excludeBulk, setExcludeBulk] = useState(false);
   const [includeUnaudited, setIncludeUnaudited] = useState(false);
+  const [filter, setFilter] = useState("all"); // all | ai_pending | unaudited
 
   const reload = useCallback(async () => {
     const [queueBody, progressBody] = await Promise.all([
@@ -123,9 +131,22 @@ export default function BulkAuditView({projectId, onPapersChange}) {
     reload().catch((err) => setError(err.message || "Failed to load queue"));
   }, [reload]);
 
-  const current = queue[index] || null;
-  const live = useRef({current, queue, busy, confirming, index});
-  live.current = {current, queue, busy, confirming, index};
+  const filteredQueue = useMemo(() => {
+    if (filter === "ai_pending") {
+      return queue.filter(
+        (item) => item.verdict_source === "grokbot" || item.origin === "grokbot_suggestion",
+      );
+    }
+    if (filter === "unaudited") {
+      return queue.filter((item) => !item.verdict && item.origin !== "grokbot_suggestion");
+    }
+    return queue;
+  }, [queue, filter]);
+
+  const safeIndex = Math.min(index, Math.max(0, filteredQueue.length - 1));
+  const current = filteredQueue[safeIndex] || null;
+  const live = useRef({current, queue: filteredQueue, busy, confirming, index: safeIndex});
+  live.current = {current, queue: filteredQueue, busy, confirming, index: safeIndex};
 
   const riskBadges = useMemo(() => {
     if (!current) return null;
@@ -226,6 +247,44 @@ export default function BulkAuditView({projectId, onPapersChange}) {
     }
   }
 
+  async function acceptAi(applySuggestedText = false) {
+    const claim = live.current.current;
+    if (!claim || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await api(projectClaimAiAcceptApi(projectId, claim.id), {
+        method: "POST",
+        body: JSON.stringify({apply_suggested_text: applySuggestedText}),
+      });
+      await reload();
+      onPapersChange?.();
+    } catch (err) {
+      setError(err.message || "Accept failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function rejectAi() {
+    const claim = live.current.current;
+    if (!claim || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await api(projectClaimAiRejectApi(projectId, claim.id), {method: "POST"});
+      await reload();
+      onPapersChange?.();
+    } catch (err) {
+      setError(err.message || "Reject failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const currentIsNewSuggestion = current?.origin === "grokbot_suggestion";
+  const currentIsAiAudit = current?.verdict_source === "grokbot";
+
   async function undoBulk() {
     if (!progress?.bulk_accepted_count) return;
     if (!confirm(`Undo ${progress.bulk_accepted_count} bulk-accepted note(s)?`)) return;
@@ -283,6 +342,27 @@ export default function BulkAuditView({projectId, onPapersChange}) {
 
         {error ? <div className="error">{error}</div> : null}
 
+        <div className="row" style={{gap: 8, marginBottom: 12, flexWrap: "wrap"}}>
+          <button type="button" className={filter === "all" ? "primary" : ""} onClick={() => setFilter("all")}>
+            All ({queue.length})
+          </button>
+          <button
+            type="button"
+            className={filter === "ai_pending" ? "primary" : ""}
+            onClick={() => setFilter("ai_pending")}
+          >
+            AI pending review (
+            {queue.filter((i) => i.verdict_source === "grokbot" || i.origin === "grokbot_suggestion").length})
+          </button>
+          <button
+            type="button"
+            className={filter === "unaudited" ? "primary" : ""}
+            onClick={() => setFilter("unaudited")}
+          >
+            Unaudited ({queue.filter((i) => !i.verdict && i.origin !== "grokbot_suggestion").length})
+          </button>
+        </div>
+
         {confirming && preview ? (
           <div className="card" style={{marginTop: 12, background: "var(--bg)"}}>
             <h3 style={{marginTop: 0}}>Confirm bulk accept</h3>
@@ -329,24 +409,27 @@ export default function BulkAuditView({projectId, onPapersChange}) {
           </div>
         ) : null}
 
-        {!queue.length ? (
+        {!filteredQueue.length ? (
           <p className="note" style={{marginBottom: 0}}>
-            Queue empty — every note has a verdict (or you have no papers yet).
+            Queue empty for this filter — every note has a human verdict (or you have no papers yet).
           </p>
         ) : (
           <div className="queue-layout">
             <div className="queue-list" role="listbox" aria-label="Unaudited notes">
-              {queue.map((item, i) => (
+              {filteredQueue.map((item, i) => (
                 <button
                   key={item.id}
                   type="button"
                   role="option"
-                  aria-selected={i === index}
-                  className={`queue-item ${i === index ? "active" : ""}`}
+                  aria-selected={i === safeIndex}
+                  className={`queue-item ${i === safeIndex ? "active" : ""}`}
                   onClick={() => setIndex(i)}
                 >
                   <span className="note">
                     {item.paper_title} · {item.column}
+                    {item.verdict_source === "grokbot" || item.origin === "grokbot_suggestion"
+                      ? " · AI pending"
+                      : ""}
                     {item.risk_score ? ` · risk ${item.risk_score}` : ""}
                   </span>
                   <span className="queue-item-text">{item.text}</span>
@@ -359,38 +442,99 @@ export default function BulkAuditView({projectId, onPapersChange}) {
                   <div>
                     <span className="badge b-inf">{current.column}</span>
                     <span className="badge b-muted">{current.kind}</span>
+                    {currentIsNewSuggestion ? (
+                      <span className="badge b-warn">AI-suggested, pending review</span>
+                    ) : null}
+                    {currentIsAiAudit ? (
+                      <span className="badge b-warn">AI-audited, pending review</span>
+                    ) : null}
+                    {current.verdict_source === "human" ? (
+                      <span className="badge b-ok">Human</span>
+                    ) : null}
                     {riskBadges}
                   </div>
                   <Link className="link button" to={`/projects/${projectId}/papers/${current.paper_id}/audit`}>
-                    Open paper
+                    Open paper / Edit
                   </Link>
                 </div>
                 <p className="note" style={{margin: "4px 0 8px"}}>
                   {current.paper_title}
+                  {current.suggested_at ? ` · suggested ${current.suggested_at}` : ""}
                 </p>
                 <p dangerouslySetInnerHTML={{__html: highlightNumbers(current.text)}} />
                 {current.quote ? <div className="quote">“{current.quote}”</div> : null}
+                {current.ai_suggestion?.note ? (
+                  <div className="alert inf">AI note: {current.ai_suggestion.note}</div>
+                ) : null}
+                {current.ai_suggestion?.reason ? (
+                  <div className="alert inf">
+                    {current.ai_suggestion.checklist_item
+                      ? `${current.ai_suggestion.checklist_item}: `
+                      : ""}
+                    {current.ai_suggestion.reason}
+                  </div>
+                ) : null}
+                {current.ai_suggestion?.suggested_text ? (
+                  <div className="alert warn">
+                    Suggested text: {current.ai_suggestion.suggested_text}
+                  </div>
+                ) : null}
+                {current.ai_suggestion?.evidence?.length
+                  ? current.ai_suggestion.evidence.map((ev, i) => (
+                      <div key={i} className="quote">
+                        Evidence p.{ev.page}: “{ev.quote}”
+                      </div>
+                    ))
+                  : null}
                 {current.rationale ? <div className="alert inf">{current.rationale}</div> : null}
                 {current.number_warnings?.length ? (
                   <div className="alert warn">
                     Numbers {current.number_warnings.join(", ")} missing from quote.
                   </div>
                 ) : null}
-                <div className="verdicts">
-                  {Object.entries(VERDICT_LABELS).map(([value, label]) => (
-                    <button
-                      key={value}
-                      type="button"
-                      disabled={busy}
-                      className={current.verdict === value ? `sel-${value}` : ""}
-                      onClick={() => setVerdict(value)}
-                    >
-                      {label}
+                {currentIsNewSuggestion ? (
+                  <div className="row" style={{marginTop: 8, gap: 8, flexWrap: "wrap"}}>
+                    <button type="button" className="primary" disabled={busy} onClick={() => acceptAi(false)}>
+                      Accept suggestion
                     </button>
-                  ))}
-                </div>
+                    <button type="button" className="danger" disabled={busy} onClick={rejectAi}>
+                      Reject
+                    </button>
+                    <Link className="link button" to={`/projects/${projectId}/papers/${current.paper_id}/audit`}>
+                      Edit on paper
+                    </Link>
+                  </div>
+                ) : currentIsAiAudit ? (
+                  <div className="row" style={{marginTop: 8, gap: 8, flexWrap: "wrap"}}>
+                    <button type="button" className="primary" disabled={busy} onClick={() => acceptAi(false)}>
+                      Accept AI verdict
+                    </button>
+                    {current.ai_suggestion?.suggested_text ? (
+                      <button type="button" disabled={busy} onClick={() => acceptAi(true)}>
+                        Accept + apply suggested text
+                      </button>
+                    ) : null}
+                    <button type="button" className="danger" disabled={busy} onClick={rejectAi}>
+                      Reject
+                    </button>
+                  </div>
+                ) : (
+                  <div className="verdicts">
+                    {Object.entries(VERDICT_LABELS).map(([value, label]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        disabled={busy}
+                        className={current.verdict === value ? `sel-${value}` : ""}
+                        onClick={() => setVerdict(value)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <p className="note" style={{marginBottom: 0}}>
-                  {index + 1} of {queue.length}
+                  {safeIndex + 1} of {filteredQueue.length}
                 </p>
               </div>
             ) : null}

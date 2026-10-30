@@ -78,3 +78,23 @@ export function projectBulkAcceptApi(projectId) {
 export function projectBulkAcceptUndoApi(projectId) {
   return `/api/projects/${projectId}/audit/bulk-accept/undo`;
 }
+
+export function projectClaimAiAcceptApi(projectId, claimId) {
+  return `/api/projects/${projectId}/claims/${claimId}/ai-suggestion/accept`;
+}
+
+export function projectClaimAiRejectApi(projectId, claimId) {
+  return `/api/projects/${projectId}/claims/${claimId}/ai-suggestion/reject`;
+}
+
+export function projectScreeningSuggestionAcceptApi(projectId, paperId) {
+  return `/api/projects/${projectId}/papers/${paperId}/screening-suggestion/accept`;
+}
+
+export function projectScreeningSuggestionRejectApi(projectId, paperId) {
+  return `/api/projects/${projectId}/papers/${paperId}/screening-suggestion/reject`;
+}
+
+export function projectRankingsApi(projectId) {
+  return `/api/projects/${projectId}/rankings`;
+}
