@@ -1,3 +1,4 @@
+import {useEffect, useState} from "react";
 import {VERDICT_LABELS, highlightNumbers, pagesOf} from "../utils/highlight.js";
 
 export default function ClaimCard({
@@ -13,9 +14,16 @@ export default function ClaimCard({
   reverifying,
   onAcceptAi,
   onRejectAi,
+  onEditAiReview,
   aiBusy,
 }) {
   const pendingNewClaim = claim.origin === "grokbot_suggestion";
+  const aiReview = claim.ai_review;
+  const pendingAiReview = aiReview?.status === "pending";
+  const [reviewEditText, setReviewEditText] = useState(aiReview?.suggested_fix || claim.text);
+  useEffect(() => {
+    setReviewEditText(aiReview?.suggested_fix || claim.text);
+  }, [claim.id, aiReview?.suggested_fix, claim.text]);
   const addonBadge =
     claim.origin === "gap_review" ? (
       <span className="badge b-inf">Suggested add-on</span>
@@ -26,6 +34,10 @@ export default function ClaimCard({
     claim.verdict_source === "bulk" ? <span className="badge b-inf">Bulk-accepted</span> : null;
   const grokbotBadge = pendingNewClaim ? (
     <span className="badge b-warn">AI-suggested, pending review</span>
+  ) : aiReview ? (
+    <span className="badge b-warn">
+      AI review: {aiReview.verdict?.replaceAll("_", " ")} · {aiReview.confidence}
+    </span>
   ) : claim.verdict_source === "grokbot" ? (
     <span className="badge b-warn">AI-audited, pending review</span>
   ) : null;
@@ -157,9 +169,69 @@ export default function ClaimCard({
       {addonBadge}
       {bulkBadge}
       {grokbotBadge}
+      {claim.verdict_source === "grokbot_accepted" ? (
+        <span className="badge b-ok">Ivan accepted Grokbot</span>
+      ) : claim.verdict_source === "human" ? (
+        <span className="badge b-ok">Human verdict</span>
+      ) : null}
+      {claim.origin === "initial" ? <span className="badge b-muted">DeepSeek extracted</span> : null}
       {badge}
       {body}
       {extra}
+      {aiReview ? (
+        <div className="stack" style={{marginTop: 8}} onClick={(e) => e.stopPropagation()}>
+          {aiReview.note ? <div className="alert inf">{aiReview.note}</div> : null}
+          {aiReview.confidence_reason ? (
+            <p className="note" style={{margin: 0}}>{aiReview.confidence_reason}</p>
+          ) : null}
+          {aiReview.evidence?.map((evidence, index) => (
+            <div className="quote" key={`${evidence.paragraph}-${index}`}>
+              Evidence · p.{evidence.page}, paragraph {evidence.paragraph + 1}: “{evidence.quote}”
+            </div>
+          ))}
+          {aiReview.suggested_fix ? (
+            <div className="alert warn">
+              <b>Suggested fix</b>
+              <div><del>{claim.text}</del></div>
+              <div><ins>{aiReview.suggested_fix}</ins></div>
+            </div>
+          ) : null}
+          {pendingAiReview ? (
+            <>
+              <label className="note" htmlFor={`ai-review-edit-${claim.id}`}>Edit suggestion</label>
+              <textarea
+                id={`ai-review-edit-${claim.id}`}
+                value={reviewEditText}
+                onChange={(event) => setReviewEditText(event.target.value)}
+                rows={3}
+              />
+              <div className="row" style={{gap: 8, flexWrap: "wrap"}}>
+                {onAcceptAi ? (
+                  <button type="button" className="primary" disabled={aiBusy} onClick={() => onAcceptAi(claim.id)}>
+                    Accept
+                  </button>
+                ) : null}
+                {onRejectAi ? (
+                  <button type="button" className="danger" disabled={aiBusy} onClick={() => onRejectAi(claim.id)}>
+                    Reject
+                  </button>
+                ) : null}
+                {onEditAiReview ? (
+                  <button
+                    type="button"
+                    disabled={aiBusy || !reviewEditText.trim()}
+                    onClick={() => onEditAiReview(claim.id, {text: reviewEditText})}
+                  >
+                    Edit
+                  </button>
+                ) : null}
+              </div>
+            </>
+          ) : (
+            <span className="note">Grokbot reviewed · {aiReview.status}</span>
+          )}
+        </div>
+      ) : null}
       {showCorrection && (
         <div className="correction" onClick={(e) => e.stopPropagation()}>
           <p className="note" style={{margin: "8px 0 6px"}}>

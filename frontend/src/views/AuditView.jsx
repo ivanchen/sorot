@@ -12,6 +12,7 @@ import {
 
 import {
   projectClaimAiAcceptApi,
+  projectClaimAiReviewEditApi,
   projectClaimAiRejectApi,
   projectPaperApi,
   projectPaperClaimApi,
@@ -163,6 +164,22 @@ export default function AuditView({projectId, paperId, onBackToLibrary, onFinish
       if (result.deleted && activeClaimId === claimId) {
         setActiveClaimId(null);
       }
+    } finally {
+      setAiBusyId(null);
+    }
+  }
+
+  async function editAiReview(claimId, changes) {
+    setAiBusyId(claimId);
+    try {
+      const updated = await api(projectClaimAiReviewEditApi(projectId, claimId), {
+        method: "POST",
+        body: JSON.stringify(changes),
+      });
+      setPaper((prev) => ({
+        ...prev,
+        claims: prev.claims.map((claim) => (claim.id === claimId ? {...claim, ...updated} : claim)),
+      }));
     } finally {
       setAiBusyId(null);
     }
@@ -353,6 +370,7 @@ export default function AuditView({projectId, paperId, onBackToLibrary, onFinish
                           reverifying={reverifyingId === claim.id}
                           onAcceptAi={acceptAiSuggestion}
                           onRejectAi={rejectAiSuggestion}
+                          onEditAiReview={editAiReview}
                           aiBusy={aiBusyId === claim.id}
                         />
                       ))}

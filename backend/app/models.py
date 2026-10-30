@@ -11,7 +11,7 @@ COLUMN_NAMES = ("Problem", "Method", "Finding", "Limitations", "So what")
 CLAIM_KINDS = ("extract", "inference", "draft")
 VERDICTS = ("correct", "wrong", "unsure")
 GROKBOT_VERDICTS = ("correct", "partly_correct", "incorrect", "not_found")
-VERDICT_SOURCES = ("human", "bulk", "grokbot")
+VERDICT_SOURCES = ("human", "bulk", "grokbot_accepted")
 QUOTE_SUPPORT_STATUSES = ("supported", "partial", "unsupported", "unchecked")
 GROKBOT_ACCEPT_DEFAULT = {
     "correct": "correct",
@@ -48,9 +48,26 @@ class ApiKey(Base):
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     prefix: Mapped[str] = mapped_column(String(32), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utc_now)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     user: Mapped[User] = relationship()
+
+
+class AuditTrail(Base):
+    __tablename__ = "audit_trail"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    entity_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    entity_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    action: Mapped[str] = mapped_column(String(64), nullable=False)
+    actor: Mapped[str] = mapped_column(String(16), nullable=False)
+    before_data: Mapped[dict | None] = mapped_column("before", JSON, nullable=True)
+    after_data: Mapped[dict | None] = mapped_column("after", JSON, nullable=True)
+    batch_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utc_now)
 
 
 class Project(Base):
@@ -132,6 +149,7 @@ class Claim(Base):
     verdict: Mapped[str | None] = mapped_column(String(16), nullable=True)
     verdict_source: Mapped[str | None] = mapped_column(String(16), nullable=True)
     ai_suggestion: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    ai_review: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     origin: Mapped[str] = mapped_column(String(32), nullable=False, default="initial")
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, nullable=False, default=utc_now, onupdate=utc_now

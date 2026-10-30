@@ -24,6 +24,23 @@ class RiskInfo:
 def claim_risk(claim: Claim) -> RiskInfo:
     score = 0
     reasons: list[str] = []
+    review = claim.ai_review if isinstance(claim.ai_review, dict) else {}
+    if review.get("status") == "pending":
+        score += {
+            "incorrect": 1000,
+            "not_found": 900,
+            "partly_correct": 800,
+            "correct": 0,
+        }.get(review.get("verdict"), 0)
+        score += {"low": 70, "medium": 60, "high": 50}.get(
+            review.get("confidence"), 0
+        )
+        signals = review.get("signals") if isinstance(review.get("signals"), dict) else {}
+        score += sum(
+            10 for signal in ("quote_exact", "numbers_found") if signals.get(signal) is False
+        )
+        score += 10 if signals.get("hedge_missing") else 0
+        reasons.append("ai_review")
     if claim.verification_status == "not_found":
         score += RISK_NOT_FOUND
         reasons.append("quote_not_found")
@@ -97,7 +114,8 @@ def paper_progress(paper: Paper) -> dict:
     human_correct = sum(
         1
         for claim in countable
-        if claim.verdict == "correct" and claim.verdict_source not in ("bulk", "grokbot")
+        if claim.verdict == "correct"
+        and claim.verdict_source not in ("bulk", "grokbot", "grokbot_accepted")
     )
     bulk_accepted = sum(1 for claim in countable if claim.verdict_source == "bulk")
     ai_pending = sum(1 for claim in claims if is_ai_pending_review(claim))
@@ -117,6 +135,17 @@ def paper_progress(paper: Paper) -> dict:
         "audited_count": human_or_bulk,
         "unaudited_count": unaudited,
         "ai_pending_review_count": ai_pending,
+        "ai_accepted_count": sum(
+            1
+            for claim in claims
+            if isinstance(claim.ai_review, dict) and claim.ai_review.get("status") == "accepted"
+            or claim.origin == "grokbot_accepted"
+        ),
+        "ai_rejected_count": sum(
+            1
+            for claim in claims
+            if isinstance(claim.ai_review, dict) and claim.ai_review.get("status") == "rejected"
+        ),
         "human_correct_count": human_correct,
         "bulk_accepted_count": bulk_accepted,
         "wrong_count": wrong,
@@ -138,6 +167,8 @@ def overall_progress(papers: list[Paper]) -> dict:
         "audited_count": sum(row["audited_count"] for row in per_paper),
         "unaudited_count": sum(row["unaudited_count"] for row in per_paper),
         "ai_pending_review_count": sum(row["ai_pending_review_count"] for row in per_paper),
+        "ai_accepted_count": sum(row["ai_accepted_count"] for row in per_paper),
+        "ai_rejected_count": sum(row["ai_rejected_count"] for row in per_paper),
         "human_correct_count": sum(row["human_correct_count"] for row in per_paper),
         "bulk_accepted_count": sum(row["bulk_accepted_count"] for row in per_paper),
         "wrong_count": sum(row["wrong_count"] for row in per_paper),
