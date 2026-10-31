@@ -15,6 +15,7 @@ export default function ClaimCard({
   onAcceptAi,
   onRejectAi,
   onEditAiReview,
+  onEvidenceClick,
   aiBusy,
 }) {
   const pendingNewClaim = claim.origin === "grokbot_suggestion";
@@ -33,10 +34,14 @@ export default function ClaimCard({
   const bulkBadge =
     claim.verdict_source === "bulk" ? <span className="badge b-inf">Bulk-accepted</span> : null;
   const grokbotBadge = pendingNewClaim ? (
-    <span className="badge b-warn">AI-suggested, pending review</span>
+    <span className="badge b-warn">AI-suggested, pending</span>
+  ) : pendingAiReview ? (
+    <span className="badge b-warn">
+      AI review: {(aiReview.verdict || "pending").replaceAll("_", " ")} · {aiReview.confidence || "—"}
+    </span>
   ) : aiReview ? (
     <span className="badge b-warn">
-      AI review: {aiReview.verdict?.replaceAll("_", " ")} · {aiReview.confidence}
+      AI review: {(aiReview.verdict || "—").replaceAll("_", " ")} · {aiReview.confidence || "—"} ({aiReview.status})
     </span>
   ) : claim.verdict_source === "grokbot" ? (
     <span className="badge b-warn">AI-audited, pending review</span>
@@ -182,23 +187,44 @@ export default function ClaimCard({
         <div className="stack" style={{marginTop: 8}} onClick={(e) => e.stopPropagation()}>
           {aiReview.note ? <div className="alert inf">{aiReview.note}</div> : null}
           {aiReview.confidence_reason ? (
-            <p className="note" style={{margin: 0}}>{aiReview.confidence_reason}</p>
+            <p className="note" style={{margin: 0}}>
+              {aiReview.confidence_reason}
+            </p>
           ) : null}
-          {aiReview.evidence?.map((evidence, index) => (
-            <div className="quote" key={`${evidence.paragraph}-${index}`}>
-              Evidence · p.{evidence.page}, paragraph {evidence.paragraph + 1}: “{evidence.quote}”
+          {aiReview.evidence?.length ? (
+            <div className="stack" style={{gap: 6}}>
+              {aiReview.evidence.map((evidence, index) => (
+                <button
+                  type="button"
+                  key={`${evidence.paragraph}-${index}`}
+                  className="quote evidence-quote-btn"
+                  onClick={() => {
+                    onSelect(claim.id);
+                    onEvidenceClick?.(claim.id, evidence);
+                  }}
+                >
+                  Evidence · p.{evidence.page}, paragraph {(evidence.paragraph ?? 0) + 1}: “
+                  {evidence.quote}”
+                </button>
+              ))}
             </div>
-          ))}
+          ) : null}
           {aiReview.suggested_fix ? (
             <div className="alert warn">
               <b>Suggested fix</b>
-              <div><del>{claim.text}</del></div>
-              <div><ins>{aiReview.suggested_fix}</ins></div>
+              <div>
+                <del>{claim.text}</del>
+              </div>
+              <div>
+                <ins>{aiReview.suggested_fix}</ins>
+              </div>
             </div>
           ) : null}
           {pendingAiReview ? (
             <>
-              <label className="note" htmlFor={`ai-review-edit-${claim.id}`}>Edit suggestion</label>
+              <label className="note" htmlFor={`ai-review-edit-${claim.id}`}>
+                Edit suggestion
+              </label>
               <textarea
                 id={`ai-review-edit-${claim.id}`}
                 value={reviewEditText}
@@ -282,6 +308,20 @@ export default function ClaimCard({
               {claim.ai_suggestion.reason}
             </div>
           ) : null}
+          {(claim.ai_suggestion?.evidence || []).map((evidence, index) => (
+            <button
+              type="button"
+              key={`${evidence.paragraph}-${index}`}
+              className="quote evidence-quote-btn"
+              style={{width: "100%", textAlign: "left"}}
+              onClick={() => {
+                onSelect(claim.id);
+                onEvidenceClick?.(claim.id, evidence);
+              }}
+            >
+              Evidence · p.{evidence.page}: “{evidence.quote}”
+            </button>
+          ))}
           {onAcceptAi ? (
             <button type="button" className="primary" disabled={aiBusy} onClick={() => onAcceptAi(claim.id)}>
               Accept

@@ -113,6 +113,9 @@ ul.review-columns li{margin-bottom:4px}
 .verdicts button.sel-unsure{background:var(--warn-soft);border-color:var(--warn);color:var(--warn)}
 .num{font-weight:700;background:var(--warn-soft);color:var(--warn);padding:0 4px;border-radius:4px}
 .quote{font-family:Georgia,serif;font-size:13px;color:var(--muted);border-left:3px solid var(--line);padding-left:8px;margin:6px 0}
+button.evidence-quote-btn{display:block;width:100%;text-align:left;background:var(--bg);border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:6px;cursor:pointer;padding:8px 10px;margin:0;font:inherit}
+button.evidence-quote-btn:hover{border-color:var(--accent);background:var(--accent-soft)}
+.audit-claim-filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 12px}
 .alert{border-radius:8px;padding:8px 10px;font-size:13px;margin-top:6px}
 .alert.bad{background:var(--bad-soft);color:var(--bad)}
 .alert.ok{background:var(--ok-soft);color:var(--ok)}

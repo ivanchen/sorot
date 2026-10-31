@@ -1,4 +1,4 @@
-import {useCallback, useEffect, useState} from "react";
+import {useCallback, useEffect, useMemo, useState} from "react";
 import {api} from "../api/client.js";
 import ClaimCard from "../components/ClaimCard.jsx";
 import ColumnNotesPanel from "../components/ColumnNotesPanel.jsx";
@@ -19,9 +19,60 @@ import {
   projectPaperColumnRefreshApi,
 } from "../api/paths.js";
 
+const AI_VERDICT_RISK = {
+  incorrect: 0,
+  not_found: 1,
+  partly_correct: 2,
+  correct: 3,
+};
+
+const CONFIDENCE_RISK = {
+  low: 0,
+  medium: 1,
+  high: 2,
+};
+
+function isAiPendingClaim(claim) {
+  return (
+    claim.ai_review?.status === "pending" ||
+    claim.origin === "grokbot_suggestion" ||
+    claim.verdict_source === "grokbot"
+  );
+}
+
+function claimRiskRank(claim) {
+  const verdict = claim.ai_review?.verdict || (claim.origin === "grokbot_suggestion" ? "not_found" : "");
+  const confidence = claim.ai_review?.confidence || "medium";
+  const verdictRank = AI_VERDICT_RISK[verdict] ?? 99;
+  const confidenceRank = CONFIDENCE_RISK[confidence] ?? 1;
+  return verdictRank * 10 + confidenceRank;
+}
+
+function sortClaimsForAudit(claims) {
+  return [...claims].sort((a, b) => {
+    const aPending = isAiPendingClaim(a);
+    const bPending = isAiPendingClaim(b);
+    if (aPending && bPending) return claimRiskRank(a) - claimRiskRank(b);
+    if (aPending !== bPending) return aPending ? -1 : 1;
+    return 0;
+  });
+}
+
+function claimMatchesFilters(claim, {filter, confidenceFilter, verdictFilter}) {
+  if (filter === "ai_pending" && !isAiPendingClaim(claim)) return false;
+  if (confidenceFilter !== "all") {
+    if (claim.ai_review?.confidence !== confidenceFilter) return false;
+  }
+  if (verdictFilter !== "all") {
+    if (claim.ai_review?.verdict !== verdictFilter) return false;
+  }
+  return true;
+}
+
 export default function AuditView({projectId, paperId, onBackToLibrary, onFinish, onPaperMeta}) {
   const [paper, setPaper] = useState(null);
   const [activeClaimId, setActiveClaimId] = useState(null);
+  const [evidenceFocusQuote, setEvidenceFocusQuote] = useState(null);
   const [draftTexts, setDraftTexts] = useState({});
   const [tab, setTab] = useState("audit");
   const [columnTexts, setColumnTexts] = useState({});
@@ -37,6 +88,9 @@ export default function AuditView({projectId, paperId, onBackToLibrary, onFinish
   const [refreshingColumn, setRefreshingColumn] = useState(null);
   const [columnRefreshError, setColumnRefreshError] = useState("");
   const [aiBusyId, setAiBusyId] = useState(null);
+  const [filter, setFilter] = useState("all");
+  const [confidenceFilter, setConfidenceFilter] = useState("all");
+  const [verdictFilter, setVerdictFilter] = useState("all");
 
   const syncAutoColumns = useCallback((claims, dirty, currentTexts, savedSummaries) => {
     const next = {...currentTexts};
@@ -47,24 +101,53 @@ export default function AuditView({projectId, paperId, onBackToLibrary, onFinish
     return next;
   }, []);
 
-  const loadPaper = useCallback(async () => {
-    const data = await api(projectPaperApi(projectId, paperId));
-    setPaper(data);
-    onPaperMeta?.(data);
-    const drafts = {};
-    const reason = (data.screening?.relevance_reason || "").trim();
-    data.claims.forEach((c) => {
-      if (c.kind === "draft") drafts[c.id] = reason || c.text;
-    });
-    setDraftTexts(drafts);
-    setColumnTexts(initialColumnTexts(data));
-    setColumnDirty({});
-    setCorrectionDrafts({});
-    if (data.claims.length) setActiveClaimId(data.claims[0].id);
-  }, [projectId, paperId, onPaperMeta]);
+  const applyPaperPayload = useCallback(
+    (data, {resetSelection = false} = {}) => {
+      setPaper(data);
+      onPaperMeta?.(data);
+      const drafts = {};
+      const reason = (data.screening?.relevance_reason || "").trim();
+      data.claims.forEach((c) => {
+        if (c.kind === "draft") drafts[c.id] = reason || c.text;
+      });
+      setDraftTexts(drafts);
+      setColumnTexts(initialColumnTexts(data));
+      setColumnDirty({});
+      setCorrectionDrafts({});
+      setActiveClaimId((prev) => {
+        if (!resetSelection && prev && data.claims.some((c) => c.id === prev)) return prev;
+        return data.claims[0]?.id ?? null;
+      });
+    },
+    [onPaperMeta],
+  );
+
+  const loadPaper = useCallback(
+    async ({resetSelection = false} = {}) => {
+      const data = await api(projectPaperApi(projectId, paperId));
+      applyPaperPayload(data, {resetSelection});
+    },
+    [projectId, paperId, applyPaperPayload],
+  );
 
   useEffect(() => {
-    loadPaper();
+    loadPaper({resetSelection: true});
+  }, [loadPaper]);
+
+  useEffect(() => {
+    function refetchIfVisible() {
+      if (document.visibilityState === "hidden") return;
+      loadPaper({resetSelection: false});
+    }
+    function onFocus() {
+      loadPaper({resetSelection: false});
+    }
+    document.addEventListener("visibilitychange", refetchIfVisible);
+    window.addEventListener("focus", onFocus);
+    return () => {
+      document.removeEventListener("visibilitychange", refetchIfVisible);
+      window.removeEventListener("focus", onFocus);
+    };
   }, [loadPaper]);
 
   useEffect(() => {
@@ -73,12 +156,30 @@ export default function AuditView({projectId, paperId, onBackToLibrary, onFinish
       .catch(() => setLlmConfigured(false));
   }, []);
 
+  const filterState = useMemo(
+    () => ({filter, confidenceFilter, verdictFilter}),
+    [filter, confidenceFilter, verdictFilter],
+  );
+
+  const claimsForRender = useMemo(() => {
+    if (!paper) return [];
+    return paper.claims.map((c) =>
+      c.kind === "draft" && draftTexts[c.id] !== undefined ? {...c, text: draftTexts[c.id]} : c,
+    );
+  }, [paper, draftTexts]);
+
+  const filteredClaims = useMemo(() => {
+    return sortClaimsForAudit(claimsForRender.filter((c) => claimMatchesFilters(c, filterState)));
+  }, [claimsForRender, filterState]);
+
+  const aiPendingCount = useMemo(
+    () => claimsForRender.filter(isAiPendingClaim).length,
+    [claimsForRender],
+  );
+
   if (!paper) return null;
 
   const activeClaim = paper.claims.find((c) => c.id === activeClaimId) || null;
-  const claimsForRender = paper.claims.map((c) =>
-    c.kind === "draft" && draftTexts[c.id] !== undefined ? {...c, text: draftTexts[c.id]} : c,
-  );
   const columns = paperColumns(paper.claims);
   const countable = paper.claims.filter((c) => c.origin !== "grokbot_suggestion");
   const total = countable.length;
@@ -86,6 +187,16 @@ export default function AuditView({projectId, paperId, onBackToLibrary, onFinish
   const progressPct = total ? (audited / total) * 100 : 0;
   const allAudited = total > 0 && audited === total;
   const reviewReady = columnsReadyForReview(columns, columnTexts);
+
+  function selectClaim(claimId) {
+    setActiveClaimId(claimId);
+    setEvidenceFocusQuote(null);
+  }
+
+  function onEvidenceClick(claimId, evidence) {
+    setActiveClaimId(claimId);
+    setEvidenceFocusQuote(evidence?.quote || null);
+  }
 
   async function refreshColumn(column) {
     setColumnRefreshError("");
@@ -99,7 +210,7 @@ export default function AuditView({projectId, paperId, onBackToLibrary, onFinish
       setColumnTexts(initialColumnTexts(updated));
       setColumnDirty({});
       const firstNew = updated.claims.find((c) => c.column === column);
-      if (firstNew) setActiveClaimId(firstNew.id);
+      if (firstNew) selectClaim(firstNew.id);
     } catch (error) {
       setColumnRefreshError(error.message || "Could not refresh this column.");
     } finally {
@@ -130,7 +241,7 @@ export default function AuditView({projectId, paperId, onBackToLibrary, onFinish
         [claimId]: prev[claimId] || {text: claim?.text ?? "", quote: claim?.quote ?? ""},
       }));
     }
-    setActiveClaimId(claimId);
+    selectClaim(claimId);
   }
 
   async function acceptAiSuggestion(claimId) {
@@ -163,6 +274,7 @@ export default function AuditView({projectId, paperId, onBackToLibrary, onFinish
       });
       if (result.deleted && activeClaimId === claimId) {
         setActiveClaimId(null);
+        setEvidenceFocusQuote(null);
       }
     } finally {
       setAiBusyId(null);
@@ -209,7 +321,7 @@ export default function AuditView({projectId, paperId, onBackToLibrary, onFinish
         ...prev,
         [claimId]: {text: updated.text, quote: updated.quote || ""},
       }));
-      setActiveClaimId(claimId);
+      selectClaim(claimId);
     } finally {
       setReverifyingId(null);
     }
@@ -240,7 +352,7 @@ export default function AuditView({projectId, paperId, onBackToLibrary, onFinish
       });
       if (payload.added_claim_ids.length) {
         setTab("audit");
-        setActiveClaimId(payload.added_claim_ids[0]);
+        selectClaim(payload.added_claim_ids[0]);
       }
     } catch (error) {
       setReviewError(error.message || "Completeness review failed");
@@ -266,6 +378,10 @@ export default function AuditView({projectId, paperId, onBackToLibrary, onFinish
   }
 
   const paperWithDrafts = {...paper, claims: claimsForRender};
+  const displayColumns =
+    filter === "all" && confidenceFilter === "all" && verdictFilter === "all"
+      ? columns
+      : columns.filter((column) => filteredClaims.some((c) => c.column === column));
 
   return (
     <section className="audit-view">
@@ -289,6 +405,7 @@ export default function AuditView({projectId, paperId, onBackToLibrary, onFinish
         <div className="audit-toolbar-meta">
           <span className="note">
             {audited} / {total} audited
+            {aiPendingCount ? ` · ${aiPendingCount} AI pending` : ""}
           </span>
           <div className="progress audit-progress">
             <div style={{width: `${progressPct}%`}} />
@@ -336,32 +453,75 @@ export default function AuditView({projectId, paperId, onBackToLibrary, onFinish
           {tab === "audit" ? (
             <>
               <p className="pane-title">Notes (click a note to audit)</p>
+              <div className="audit-claim-filters">
+                <button
+                  type="button"
+                  className={filter === "all" ? "primary small" : "small"}
+                  onClick={() => setFilter("all")}
+                >
+                  All
+                </button>
+                <button
+                  type="button"
+                  className={filter === "ai_pending" ? "primary small" : "small"}
+                  onClick={() => setFilter("ai_pending")}
+                >
+                  AI pending ({aiPendingCount})
+                </button>
+                <label className="note">
+                  Confidence
+                  <select
+                    value={confidenceFilter}
+                    onChange={(event) => setConfidenceFilter(event.target.value)}
+                  >
+                    <option value="all">All</option>
+                    <option value="high">High</option>
+                    <option value="medium">Medium</option>
+                    <option value="low">Low</option>
+                  </select>
+                </label>
+                <label className="note">
+                  Grokbot verdict
+                  <select
+                    value={verdictFilter}
+                    onChange={(event) => setVerdictFilter(event.target.value)}
+                  >
+                    <option value="all">All</option>
+                    <option value="incorrect">Incorrect</option>
+                    <option value="not_found">Not found</option>
+                    <option value="partly_correct">Partly correct</option>
+                    <option value="correct">Correct</option>
+                  </select>
+                </label>
+              </div>
               {columnRefreshError ? <div className="alert bad">{columnRefreshError}</div> : null}
               <div>
-                {columns.map((column) => (
-                  <div key={column} className="col">
-                    <div className="col-head">
-                      <h3>{column}</h3>
-                      {llmConfigured ? (
-                        <button
-                          type="button"
-                          className="small"
-                          disabled={Boolean(refreshingColumn)}
-                          onClick={() => refreshColumn(column)}
-                        >
-                          {refreshingColumn === column ? "Asking AI…" : "Suggest again with AI"}
-                        </button>
-                      ) : null}
-                    </div>
-                    {claimsForRender
-                      .filter((c) => c.column === column)
-                      .map((claim) => (
+                {displayColumns.map((column) => {
+                  const columnClaims = sortClaimsForAudit(
+                    filteredClaims.filter((c) => c.column === column),
+                  );
+                  return (
+                    <div key={column} className="col">
+                      <div className="col-head">
+                        <h3>{column}</h3>
+                        {llmConfigured ? (
+                          <button
+                            type="button"
+                            className="small"
+                            disabled={Boolean(refreshingColumn)}
+                            onClick={() => refreshColumn(column)}
+                          >
+                            {refreshingColumn === column ? "Asking AI…" : "Suggest again with AI"}
+                          </button>
+                        ) : null}
+                      </div>
+                      {columnClaims.map((claim) => (
                         <ClaimCard
                           key={claim.id}
                           claim={claim}
                           paper={paperWithDrafts}
                           active={activeClaimId === claim.id}
-                          onSelect={setActiveClaimId}
+                          onSelect={selectClaim}
                           onVerdict={setVerdict}
                           onDraftChange={onDraftChange}
                           correctionDraft={correctionDrafts[claim.id]}
@@ -371,11 +531,16 @@ export default function AuditView({projectId, paperId, onBackToLibrary, onFinish
                           onAcceptAi={acceptAiSuggestion}
                           onRejectAi={rejectAiSuggestion}
                           onEditAiReview={editAiReview}
+                          onEvidenceClick={onEvidenceClick}
                           aiBusy={aiBusyId === claim.id}
                         />
                       ))}
-                  </div>
-                ))}
+                    </div>
+                  );
+                })}
+                {!filteredClaims.length ? (
+                  <p className="note">No notes match these filters.</p>
+                ) : null}
               </div>
             </>
           ) : (
@@ -404,7 +569,12 @@ export default function AuditView({projectId, paperId, onBackToLibrary, onFinish
         <PaperViewer
           projectId={projectId}
           paper={paperWithDrafts}
-          activeClaim={tab === "audit" && activeClaim ? claimsForRender.find((c) => c.id === activeClaim.id) : null}
+          activeClaim={
+            tab === "audit" && activeClaim
+              ? claimsForRender.find((c) => c.id === activeClaim.id)
+              : null
+          }
+          evidenceFocusQuote={tab === "audit" ? evidenceFocusQuote : null}
           title={paper.title || paper.filename}
           onPaperUpdate={(updated) => {
             setPaper(updated);
@@ -413,7 +583,9 @@ export default function AuditView({projectId, paperId, onBackToLibrary, onFinish
               if (c.kind === "draft") drafts[c.id] = c.text;
             });
             setDraftTexts((prev) => ({...prev, ...drafts}));
-            setColumnTexts((texts) => syncAutoColumns(updated.claims, columnDirty, texts, updated.column_summaries));
+            setColumnTexts((texts) =>
+              syncAutoColumns(updated.claims, columnDirty, texts, updated.column_summaries),
+            );
           }}
         />
       </div>

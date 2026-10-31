@@ -604,6 +604,108 @@ def test_grokbot_owner_status_rate_limit_and_body_limit(client, monkeypatch):
     assert too_large.status_code == 413
 
 
+def test_session_paper_returns_ai_review_and_suggestion_fields(client, monkeypatch):
+    """Session GET paper must expose the same Grokbot claim fields as the Grokbot GET."""
+    monkeypatch.setattr(extract, "run_extraction", fake_run_extraction)
+    monkeypatch.setattr(
+        auth,
+        "settings",
+        replace(auth.settings, grokbot_api_key="test-grokbot-key", grokbot_username="alice"),
+    )
+    headers = {"Authorization": "Bearer test-grokbot-key"}
+    login(client, "alice")
+    project = create_project(client)
+    paper = upload(client, project["id"]).json()
+    pid, paper_id = project["id"], paper["id"]
+    problem = next(c for c in paper["claims"] if c["column"] == "Problem")
+    method = next(c for c in paper["claims"] if c["column"] == "Method")
+    quote = "Ranked lists hide how attributes combine"
+    method_quote = "qualitative study with 8 participants"
+
+    reviews = client.post(
+        f"/api/grokbot/v1/projects/{pid}/claims/ai-review/bulk",
+        headers=headers,
+        json={
+            "items": [
+                {
+                    "paper_id": paper_id,
+                    "claim_id": problem["id"],
+                    "verdict": "partly_correct",
+                    "confidence": "medium",
+                    "confidence_reason": "Quote matches but n is soft.",
+                    "evidence": [{"paragraph": 0, "page": 1, "quote": quote}],
+                    "note": "Tighten the claim.",
+                    "suggested_fix": "Ranked lists hide how attributes combine in dashboards.",
+                },
+                {
+                    "paper_id": paper_id,
+                    "claim_id": method["id"],
+                    "verdict": "incorrect",
+                    "confidence": "high",
+                    "evidence": [{"paragraph": 1, "page": 2, "quote": method_quote}],
+                    "note": "Participant count is wrong.",
+                },
+            ]
+        },
+    )
+    assert reviews.status_code == 200
+    assert reviews.json()["updated"] == 2
+
+    suggestions = client.post(
+        f"/api/grokbot/v1/projects/{pid}/papers/{paper_id}/claim-suggestions",
+        headers=headers,
+        json={
+            "items": [
+                {
+                    "column": "Method",
+                    "kind": "extract",
+                    "text": "A one-person pilot was run before the main study.",
+                    "evidence": [{"paragraph": 1, "page": 2, "quote": method_quote}],
+                    "reason": "Pilot detail missing",
+                    "checklist_item": "pilot",
+                },
+                {
+                    "column": "Finding",
+                    "kind": "extract",
+                    "text": "Participants preferred ranked lists for comparisons.",
+                    "evidence": [{"paragraph": 1, "page": 2, "quote": method_quote}],
+                    "reason": "Outcome missing",
+                    "checklist_item": "result",
+                },
+            ]
+        },
+    )
+    assert suggestions.status_code == 200
+    assert suggestions.json()["created"] == 2
+
+    session_paper = client.get(f"/api/projects/{pid}/papers/{paper_id}").json()
+    by_id = {c["id"]: c for c in session_paper["claims"]}
+
+    reviewed = by_id[problem["id"]]
+    assert reviewed["ai_review"]["status"] == "pending"
+    assert reviewed["ai_review"]["verdict"] == "partly_correct"
+    assert reviewed["ai_review"]["confidence"] == "medium"
+    assert reviewed["ai_review"]["suggested_fix"]
+    assert reviewed["ai_pending_review"] is True
+    assert reviewed["status_label"] == "AI review, pending human decision"
+    assert reviewed["suggested_by"] == "grokbot"
+    assert reviewed["origin"] == "initial"
+
+    incorrect = by_id[method["id"]]
+    assert incorrect["ai_review"]["verdict"] == "incorrect"
+    assert incorrect["ai_pending_review"] is True
+
+    suggestion_claims = [c for c in session_paper["claims"] if c["origin"] == "grokbot_suggestion"]
+    assert len(suggestion_claims) == 2
+    for suggestion in suggestion_claims:
+        assert suggestion["ai_pending_review"] is True
+        assert suggestion["status_label"] == "AI-suggested, pending review"
+        assert suggestion["suggested_by"] or suggestion["ai_suggestion"]
+
+    pending = [c for c in session_paper["claims"] if c.get("ai_pending_review")]
+    assert len(pending) == 4
+
+
 def test_grokbot_claim_suggestions_create_undo_and_accept(client, monkeypatch):
     monkeypatch.setattr(extract, "run_extraction", fake_run_extraction)
     monkeypatch.setattr(
