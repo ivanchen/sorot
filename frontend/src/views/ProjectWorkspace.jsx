@@ -1,13 +1,15 @@
 import {useCallback, useEffect, useRef, useState} from "react";
-import {useParams, useSearchParams} from "react-router-dom";
+import {Navigate, useNavigate, useParams, useSearchParams} from "react-router-dom";
 import {api} from "../api/client.js";
 import {projectApi, projectPapersApi} from "../api/paths.js";
-import ProjectShell from "../layouts/ProjectShell.jsx";
+import ProjectShell, {PROJECT_STAGES} from "../layouts/ProjectShell.jsx";
 import QuestionStage from "./stages/QuestionStage.jsx";
 import LiteratureStage from "./stages/LiteratureStage.jsx";
 import AuditStage from "./stages/AuditStage.jsx";
 import RankStage from "./stages/RankStage.jsx";
 import ReviewStage from "./stages/ReviewStage.jsx";
+
+const STAGE_IDS = PROJECT_STAGES.map((item) => item.id);
 
 function defaultStage(project, papers) {
   const q = project.question || {};
@@ -16,14 +18,17 @@ function defaultStage(project, papers) {
   return "audit";
 }
 
+function isStageId(value) {
+  return STAGE_IDS.includes(value);
+}
+
 export default function ProjectWorkspace({username, onLogout}) {
-  const {projectId} = useParams();
+  const {projectId, stage: stageParam} = useParams();
   const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
   const [project, setProject] = useState(null);
   const [papers, setPapers] = useState([]);
-  const [stage, setStage] = useState("question");
   const [llmConfigured, setLlmConfigured] = useState(true);
-  const initialStageSet = useRef(false);
   const titleTimer = useRef(null);
 
   const loadPapers = useCallback(async () => {
@@ -39,23 +44,26 @@ export default function ProjectWorkspace({username, onLogout}) {
     setProject(proj);
     setPapers(paperList);
     setLlmConfigured(status.llm_configured);
-    if (!initialStageSet.current) {
-      initialStageSet.current = true;
-      setStage(defaultStage(proj, paperList));
-    }
   }, [projectId]);
 
   useEffect(() => {
-    initialStageSet.current = false;
     load();
   }, [load]);
 
+  // Legacy ?stage=rank → /projects/:id/rank
   useEffect(() => {
-    const fromUrl = searchParams.get("stage");
-    if (fromUrl && ["question", "literature", "audit", "rank", "review"].includes(fromUrl)) {
-      setStage(fromUrl);
+    const legacy = searchParams.get("stage");
+    if (legacy && isStageId(legacy) && !isStageId(stageParam)) {
+      navigate(`/projects/${projectId}/${legacy}`, {replace: true});
     }
-  }, [searchParams]);
+  }, [searchParams, stageParam, projectId, navigate]);
+
+  // Bare /projects/:id → pick a sensible default stage and put it in the URL
+  useEffect(() => {
+    if (!project || isStageId(stageParam)) return;
+    if (searchParams.get("stage")) return; // wait for legacy redirect
+    navigate(`/projects/${projectId}/${defaultStage(project, papers)}`, {replace: true});
+  }, [project, papers, stageParam, projectId, navigate, searchParams]);
 
   function onTitleChange(title) {
     setProject((p) => ({...p, title}));
@@ -69,8 +77,20 @@ export default function ProjectWorkspace({username, onLogout}) {
     }, 500);
   }
 
+  function goStage(nextStage) {
+    if (!isStageId(nextStage) || nextStage === stageParam) return;
+    navigate(`/projects/${projectId}/${nextStage}`);
+  }
+
   if (!project) return null;
 
+  if (stageParam && !isStageId(stageParam)) {
+    return <Navigate to={`/projects/${projectId}/${defaultStage(project, papers)}`} replace />;
+  }
+
+  if (!isStageId(stageParam)) return null;
+
+  const stage = stageParam;
   const q = project.question || {};
   const questionKeys = ["why", "rq", "plan", "hyp", "validation", "falsify"];
   const questionFilled = questionKeys.filter((key) => (q[key] ?? "").trim()).length;
@@ -111,7 +131,7 @@ export default function ProjectWorkspace({username, onLogout}) {
       projectTitle={project.title}
       onTitleChange={onTitleChange}
       stage={stage}
-      onStage={setStage}
+      onStage={goStage}
       stageStatus={stageStatus}
       mainLayout="wide"
     >

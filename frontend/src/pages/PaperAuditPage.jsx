@@ -28,7 +28,8 @@ export default function PaperAuditPage({username, onLogout}) {
   const stageStatus = {
     question: {done: Boolean(project.question?.locked_at), text: ""},
     literature: {done: papers.length > 0, text: ""},
-    audit: {done: false, text: ""},
+    audit: {done: false, text: "Auditing paper"},
+    rank: {done: false, text: ""},
     review: {done: false, text: ""},
   };
 
@@ -43,13 +44,13 @@ export default function PaperAuditPage({username, onLogout}) {
         setProject(updated);
       }}
       stage="audit"
-      onStage={(s) => navigate(`/projects/${projectId}?stage=${s}`)}
+      onStage={(s) => navigate(`/projects/${projectId}/${s}`)}
       stageStatus={stageStatus}
       headerExtra={headerSubtitle ? <span className="app-header-context">{headerSubtitle}</span> : null}
       mainLayout="wide"
     >
       <div className="row" style={{marginBottom: 12}}>
-        <Link className="button" to={`/projects/${projectId}`}>
+        <Link className="button" to={`/projects/${projectId}/audit`}>
           ← Back to audit list
         </Link>
       </div>
@@ -58,13 +59,13 @@ export default function PaperAuditPage({username, onLogout}) {
           paper={summaryPaper}
           projectId={projectId}
           onBackToAudit={() => setSummaryPaper(null)}
-          onBackToLibrary={() => navigate(`/projects/${projectId}`)}
+          onBackToLibrary={() => navigate(`/projects/${projectId}/audit`)}
         />
       ) : (
         <AuditView
           projectId={projectId}
           paperId={Number(paperId)}
-          onBackToLibrary={() => navigate(`/projects/${projectId}`)}
+          onBackToLibrary={() => navigate(`/projects/${projectId}/audit`)}
           onFinish={(paper) => setSummaryPaper(paper)}
           onPaperMeta={(paper) => setHeaderSubtitle(paper.title || paper.filename || "")}
         />

@@ -34,10 +34,13 @@ export default function App() {
         path="/settings/grokbot-api"
         element={<GrokbotApiSettingsPage username={username} onLogout={logout} />}
       />
-      <Route path="/projects/:projectId" element={<ProjectWorkspace username={username} onLogout={logout} />} />
       <Route
         path="/projects/:projectId/papers/:paperId/audit"
         element={<PaperAuditPage username={username} onLogout={logout} />}
+      />
+      <Route
+        path="/projects/:projectId/:stage?"
+        element={<ProjectWorkspace username={username} onLogout={logout} />}
       />
       <Route path="*" element={<Navigate to="/projects" replace />} />
     </Routes>
