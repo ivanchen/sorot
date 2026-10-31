@@ -3,8 +3,26 @@ import {Link} from "react-router-dom";
 import {api} from "../../api/client.js";
 import {projectRankingsApi} from "../../api/paths.js";
 
+const DECISION_LABELS = {
+  core: "Core",
+  backup: "Backup",
+};
+
 function soWhatHint(paper) {
   return (paper.closeness_rationale || paper.screening?.relevance_reason || "").trim();
+}
+
+function isAudited(paper) {
+  return paper.claim_count > 0 && paper.audited_count === paper.claim_count;
+}
+
+function paperStatus(paper) {
+  const decision = paper.screening?.decision || "";
+  const selected = decision === "core" || decision === "backup";
+  const audited = isAudited(paper);
+  const aiPending = paper.ai_pending_review_count || 0;
+  const remaining = Math.max(0, (paper.claim_count || 0) - (paper.audited_count || 0));
+  return {decision, selected, audited, aiPending, remaining};
 }
 
 function SortableTh({columnKey, label, sortKey, sortDir, onSort}) {
@@ -66,6 +84,7 @@ export default function RankStage({projectId, papers, onPapersChange}) {
   const sorted = useMemo(() => {
     const list = [...active];
     const dir = sortDir === "asc" ? 1 : -1;
+    const decisionOrder = {core: 0, backup: 1, "": 2};
     list.sort((a, b) => {
       if (sortKey === "closeness") {
         const ca = draftPct(drafts, a);
@@ -80,6 +99,18 @@ export default function RankStage({projectId, papers, onPapersChange}) {
       }
       if (sortKey === "paper") {
         return (a.title || a.filename).localeCompare(b.title || b.filename) * dir;
+      }
+      if (sortKey === "status") {
+        const sa = paperStatus(a);
+        const sb = paperStatus(b);
+        // Incomplete audits first when ascending (default for status).
+        const auditA = sa.audited ? 1 : 0;
+        const auditB = sb.audited ? 1 : 0;
+        if (auditA !== auditB) return (auditA - auditB) * dir;
+        const decA = decisionOrder[sa.decision] ?? 2;
+        const decB = decisionOrder[sb.decision] ?? 2;
+        if (decA !== decB) return (decA - decB) * dir;
+        return (a.title || a.filename).localeCompare(b.title || b.filename);
       }
       // default: rank
       const ra = draftRank(drafts, a);
@@ -143,6 +174,14 @@ export default function RankStage({projectId, papers, onPapersChange}) {
     return d && d.review_rank !== "" && d.closeness_pct !== "";
   }).length;
 
+  const selectedCount = active.filter((p) => {
+    const d = p.screening?.decision;
+    return d === "core" || d === "backup";
+  }).length;
+  const auditedCount = active.filter(isAudited).length;
+  const auditIncomplete = active.filter((p) => !isAudited(p));
+  const undecidedCount = active.filter((p) => !(p.screening?.decision || "")).length;
+
   return (
     <div className="rank-stage">
       <header className="sh">
@@ -160,9 +199,32 @@ export default function RankStage({projectId, papers, onPapersChange}) {
       ) : (
         <>
           <p className="note">
-            {rankedCount} of {active.length} have both rank and closeness %. Save before opening Literature
-            review. Click a paper title to open its audit.
+            {rankedCount} of {active.length} have both rank and closeness %.{" "}
+            {selectedCount} selected (Core/Backup)
+            {undecidedCount ? ` · ${undecidedCount} with no decision yet` : ""}.{" "}
+            {auditedCount} of {active.length} fully audited
+            {auditIncomplete.length
+              ? ` · ${auditIncomplete.length} still need audit`
+              : " · all audits done"}
+            . Save before opening Literature review. Click a paper title to open its audit.
           </p>
+          {auditIncomplete.length ? (
+            <div className="alert warn">
+              Audit not finished:{" "}
+              {auditIncomplete.map((paper, index) => (
+                <span key={paper.id}>
+                  {index ? ", " : ""}
+                  <Link to={`/projects/${projectId}/papers/${paper.id}/audit`}>
+                    {paper.title || paper.filename}
+                  </Link>
+                  <span className="note">
+                    {" "}
+                    ({paper.audited_count || 0}/{paper.claim_count || 0})
+                  </span>
+                </span>
+              ))}
+            </div>
+          ) : null}
           {error ? <div className="alert bad">{error}</div> : null}
           {savedHint ? <div className="alert ok">{savedHint}</div> : null}
           <div className="table-wrap">
@@ -170,6 +232,7 @@ export default function RankStage({projectId, papers, onPapersChange}) {
               <colgroup>
                 <col className="rank-col-rank" />
                 <col className="rank-col-paper" />
+                <col className="rank-col-status" />
                 <col className="rank-col-pct" />
                 <col className="rank-col-rationale" />
               </colgroup>
@@ -185,6 +248,13 @@ export default function RankStage({projectId, papers, onPapersChange}) {
                   <SortableTh
                     columnKey="paper"
                     label="Paper"
+                    sortKey={sortKey}
+                    sortDir={sortDir}
+                    onSort={onSort}
+                  />
+                  <SortableTh
+                    columnKey="status"
+                    label="Status"
                     sortKey={sortKey}
                     sortDir={sortDir}
                     onSort={onSort}
@@ -207,8 +277,12 @@ export default function RankStage({projectId, papers, onPapersChange}) {
                     closeness_rationale: "",
                   };
                   const title = paper.title || paper.filename;
+                  const status = paperStatus(paper);
                   return (
-                    <tr key={paper.id}>
+                    <tr
+                      key={paper.id}
+                      className={status.audited ? "rank-row-audited" : "rank-row-audit-incomplete"}
+                    >
                       <td className="rank-cell-rank">
                         <input
                           type="number"
@@ -226,10 +300,24 @@ export default function RankStage({projectId, papers, onPapersChange}) {
                         >
                           {title}
                         </Link>
-                        <div className="note">
-                          {paper.year || "—"}
-                          {paper.screening?.decision ? ` · ${paper.screening.decision}` : ""}
-                        </div>
+                        <div className="note">{paper.year || "—"}</div>
+                      </td>
+                      <td className="rank-cell-status">
+                        {status.selected ? (
+                          <span className="badge b-ok">{DECISION_LABELS[status.decision]}</span>
+                        ) : (
+                          <span className="badge b-warn">No decision</span>
+                        )}
+                        {status.audited ? (
+                          <span className="badge b-ok">Audited</span>
+                        ) : (
+                          <span className="badge b-bad">
+                            Audit incomplete · {paper.audited_count || 0}/{paper.claim_count || 0}
+                          </span>
+                        )}
+                        {status.aiPending ? (
+                          <span className="badge b-warn">{status.aiPending} AI pending</span>
+                        ) : null}
                       </td>
                       <td className="rank-cell-pct">
                         <input
