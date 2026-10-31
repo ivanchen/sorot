@@ -4,20 +4,76 @@ import BrandMark from "../components/BrandMark.jsx";
 const workflow = [
   {
     number: "01",
-    title: "Gather the literature",
-    text: "Bring papers into one workspace and keep your research question close to the evidence.",
+    stage: "Literature",
+    title: "Collect and screen papers",
+    text: "Upload PDFs, see paper details, and organize candidate studies around your project question.",
   },
   {
     number: "02",
-    title: "Check every claim",
-    text: "Review notes alongside exact paper quotes, page references, and flags for claims that need attention.",
+    stage: "Audit",
+    title: "Peer-review every claim",
+    text: "Review notes beside their cited quotes and page numbers. Mark each claim Correct, Wrong, or Unsure.",
   },
   {
     number: "03",
+    stage: "Rank & bibliography",
+    title: "Choose what belongs",
+    text: "Rank papers by usefulness, include the ones you want, and review your bibliography selection.",
+  },
+  {
+    number: "04",
+    stage: "Literature review",
     title: "Build your synthesis",
-    text: "Rank relevant papers, choose what belongs in your bibliography, and export a review you can keep refining.",
+    text: "Preview a review built from selected papers and audited notes, then download Markdown or CSV.",
   },
 ];
+
+function WorkflowScreen({stage}) {
+  if (stage === "Literature") {
+    return (
+      <div className="landing-screen landing-screen-literature">
+        <div className="landing-screen-toolbar"><span>Project papers</span><span className="landing-screen-action">+ Add PDFs</span></div>
+        <div className="landing-paper-row"><i className="landing-file-icon">PDF</i><span><b>Ranked interfaces and choice</b><small>Research article · 2024</small></span><em>Review</em></div>
+        <div className="landing-paper-row"><i className="landing-file-icon">PDF</i><span><b>How people compare options</b><small>Conference paper · 2023</small></span><em>Review</em></div>
+        <div className="landing-paper-row landing-paper-muted"><i className="landing-file-icon">PDF</i><span><b>Visual search in large catalogs</b><small>Journal article · 2022</small></span><em>Queued</em></div>
+      </div>
+    );
+  }
+  if (stage === "Audit") {
+    return (
+      <div className="landing-screen landing-screen-audit">
+        <div className="landing-screen-toolbar"><span>Audit · Finding</span><span>Claim 3 of 8</span></div>
+        <div className="landing-audit-claim"><small>EXTRACTED NOTE</small><p>Participants relied on rank position when making choices.</p></div>
+        <div className="landing-audit-quote"><small>QUOTE · PAGE 8</small><p>“Participants primarily attended to <mark>rank position</mark> when making their selections.”</p></div>
+        <div className="landing-audit-actions"><span>Correct</span><span>Wrong</span><span>Unsure</span></div>
+      </div>
+    );
+  }
+  if (stage === "Rank & bibliography") {
+    return (
+      <div className="landing-screen landing-screen-rank">
+        <div className="landing-screen-toolbar"><span>Rank papers</span><span>2 included</span></div>
+        <div className="landing-rank-row landing-rank-head"><span>#</span><span>Paper</span><span>Include</span><span>Useful</span></div>
+        <div className="landing-rank-row"><span>1</span><b>Ranked interfaces…</b><span className="landing-include">✓</span><span>92%</span></div>
+        <div className="landing-rank-row"><span>2</span><b>How people compare…</b><span className="landing-include">✓</span><span>81%</span></div>
+        <div className="landing-rank-row"><span>3</span><b>Visual search…</b><span className="landing-exclude">—</span><span>54%</span></div>
+        <div className="landing-save-row"><span>Save rankings</span></div>
+      </div>
+    );
+  }
+  return (
+    <div className="landing-screen landing-screen-review">
+      <div className="landing-screen-toolbar"><span>Literature review</span><span>Preview</span></div>
+      <div className="landing-review-lines">
+        <b>How ranked presentation shapes choice</b>
+        <p>Across the selected studies, rank position influenced how people compared available options.</p>
+        <p>One study found that participants primarily attended to rank position when making selections <span>[1]</span>.</p>
+        <i /><i /><i />
+      </div>
+      <div className="landing-review-actions"><span>Download Markdown</span><span>Download CSV</span></div>
+    </div>
+  );
+}
 
 export default function LandingPage() {
   function moveParallax(event) {
@@ -79,12 +135,12 @@ export default function LandingPage() {
         <div className="landing-hero-copy">
           <span className="landing-eyebrow">
             <span className="landing-eyebrow-dot" />
-            A clearer way to review research
+            Human peer review for your literature review
           </span>
           <h1>Read with focus.<br /><span>Write with evidence.</span></h1>
           <p className="landing-lead">
-            SOROT turns a growing pile of papers into an organized, evidence-linked literature review
-            workflow—so you can see what each study says, check the source, and shape the synthesis yourself.
+            SOROT gives you a structured space to review papers like a peer reviewer: inspect each claim,
+            check its evidence, leave a decision, and build the synthesis yourself.
           </p>
           <div className="landing-actions">
             <Link className="button landing-primary" to="/login">
@@ -95,45 +151,59 @@ export default function LandingPage() {
             </a>
           </div>
           <p className="landing-trust">
-            AI can help draft and cross-check notes. You verify the evidence and make the review decisions.
+            Human review stays at the center. AI only helps prepare notes and cross-check evidence.
           </p>
         </div>
 
         <div
           className="landing-visual"
-          aria-label="Illustration of evidence-linked research notes"
+          aria-label="Preview of the SOROT paper audit interface"
           onPointerMove={moveParallax}
           onPointerLeave={resetParallax}
         >
           <div className="landing-orbit landing-orbit-one" />
           <div className="landing-orbit landing-orbit-two" />
-          <article className="landing-preview-card">
-            <div className="landing-preview-top">
-              <span className="landing-preview-mark"><BrandMark size={24} /></span>
-              <span>Paper notes</span>
-              <span className="landing-preview-page">p. 08</span>
-            </div>
-            <div className="landing-preview-title">How people compare ranked results</div>
-            <div className="landing-preview-meta">Research article · 2024</div>
-            <div className="landing-preview-section">
-              <span>FINDING</span>
-              <p>Participants relied on position, even when item attributes told a different story.</p>
-            </div>
-            <blockquote>
-              “Participants primarily attended to rank position when making their selections.”
-            </blockquote>
-            <div className="landing-preview-footer">
-              <span><i /> Quote found in paper</span>
-              <span className="landing-review-pill">Review note</span>
+          <article className="landing-app-window">
+            <header className="landing-app-topbar">
+              <span className="landing-app-brand"><BrandMark size={20} /> SOROT</span>
+              <span className="landing-app-project">Ranked results study</span>
+              <span className="landing-app-avatar">I</span>
+            </header>
+            <div className="landing-app-body">
+              <nav className="landing-app-rail" aria-label="Illustrated project steps">
+                {["Question", "Literature", "Audit", "Rank", "Bibliography", "Review"].map((item, index) => (
+                  <span className={item === "Audit" ? "is-current" : ""} key={item}>
+                    <i>{index + 1}</i>{item}
+                  </span>
+                ))}
+              </nav>
+              <div className="landing-app-content">
+                <div className="landing-app-heading">
+                  <div><small>HUMAN PEER REVIEW</small><h2>How people compare ranked results</h2><p>Finding · claim 3 of 8</p></div>
+                  <span className="landing-app-page">Page 8</span>
+                </div>
+                <div className="landing-app-note">
+                  <small>CLAIM TO REVIEW</small>
+                  <p>Participants relied on rank position when making choices.</p>
+                </div>
+                <div className="landing-app-evidence">
+                  <small>LINKED EVIDENCE · P. 8</small>
+                  <p>“Participants primarily attended to <mark>rank position</mark> when making their selections.”</p>
+                  <span><i /> Quote found in paper</span>
+                </div>
+                <div className="landing-app-verdicts">
+                  <span className="is-correct">Correct</span><span>Wrong</span><span>Unsure</span>
+                </div>
+              </div>
             </div>
           </article>
           <div className="landing-float-tag landing-float-top">
             <span className="landing-tag-icon">✓</span>
-            Evidence linked
+            Evidence ready for review
           </div>
           <div className="landing-float-tag landing-float-bottom">
             <span className="landing-tag-lines"><i /><i /><i /></span>
-            Your synthesis, in progress
+            Your decision stays yours
           </div>
         </div>
       </section>
@@ -145,7 +215,7 @@ export default function LandingPage() {
         </div>
         <div>
           <span className="landing-value-icon">02</span>
-          <div><strong>Make review decisions</strong><p>Check, correct, or question each note in context.</p></div>
+          <div><strong>Human peer review</strong><p>Check, correct, or question each note in context.</p></div>
         </div>
         <div>
           <span className="landing-value-icon">03</span>
@@ -156,9 +226,9 @@ export default function LandingPage() {
       <section className="landing-explainer" aria-labelledby="landing-explainer-title">
         <div className="landing-section-heading">
           <span className="landing-eyebrow">The problem—and a practical solution</span>
-          <h2 id="landing-explainer-title">Good literature reviews need more than a folder of PDFs.</h2>
+          <h2 id="landing-explainer-title">Research needs a reviewer, not just a generator.</h2>
           <p>
-            SOROT helps make the path from reading papers to building a defensible synthesis easier to follow.
+            SOROT turns literature review into a traceable human review process, from the first paper to the final synthesis.
           </p>
         </div>
         <div className="landing-problem-solution">
@@ -173,14 +243,14 @@ export default function LandingPage() {
           </article>
           <article className="landing-solution">
             <span className="landing-story-label"><i /> THE SOROT SOLUTION</span>
-            <h3>Keep each note connected to the paper—and your decisions.</h3>
+            <h3>Review every claim like a peer reviewer.</h3>
             <ul>
               <li>Organize papers and notes around your research question.</li>
               <li>Link factual notes to quotes and page references; check quotes against extracted paper text.</li>
-              <li>Review claims, rank relevant studies, select bibliography papers, and export a working synthesis.</li>
+              <li>Make the final call on every claim, rank relevant studies, select bibliography papers, and export a working synthesis.</li>
             </ul>
             <p className="landing-solution-note">
-              AI can assist with drafts and cross-checks. You inspect the evidence and decide what belongs in your review.
+              AI can assist with drafts and cross-checks. The human reviewer inspects the evidence and decides what belongs.
             </p>
           </article>
         </div>
@@ -188,16 +258,19 @@ export default function LandingPage() {
 
       <section className="landing-workflow" id="how-it-works">
         <div className="landing-section-heading">
-          <span className="landing-eyebrow">From paper to perspective</span>
-          <h2>A workflow built around your judgment.</h2>
-          <p>Use SOROT to organize the work—not to replace the reading, thinking, or decisions behind it.</p>
+          <span className="landing-eyebrow">Take a look inside</span>
+          <h2>One workspace for human peer review.</h2>
+          <p>Here’s what you work with at each step. AI may help prepare notes, but you inspect sources and make the review decisions.</p>
         </div>
         <div className="landing-steps">
           {workflow.map((step) => (
             <article className="landing-step" key={step.number}>
-              <span>{step.number}</span>
-              <h3>{step.title}</h3>
-              <p>{step.text}</p>
+              <WorkflowScreen stage={step.stage} />
+              <div className="landing-step-copy">
+                <span>{step.number} · {step.stage}</span>
+                <h3>{step.title}</h3>
+                <p>{step.text}</p>
+              </div>
             </article>
           ))}
         </div>
