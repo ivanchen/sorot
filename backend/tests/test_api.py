@@ -575,6 +575,7 @@ def test_grokbot_screening_bulk_project_undo_and_human_edit_routes(client, monke
 
 def test_grokbot_owner_status_rate_limit_and_body_limit(client, monkeypatch):
     from app import grokbot_write
+    from app.main import grokbot_max_body_bytes
 
     monkeypatch.setattr(
         auth,
@@ -594,6 +595,9 @@ def test_grokbot_owner_status_rate_limit_and_body_limit(client, monkeypatch):
         json={"items": [{"paper_id": 1, "claim_id": 1, "verdict": "invalid"}]},
     ).status_code == 422
 
+    assert grokbot_max_body_bytes(f"{root}/papers", "POST") == 25 * 1024 * 1024
+    assert grokbot_max_body_bytes(f"{root}/claims/ai-review/bulk", "POST") == 5 * 1024 * 1024
+
     monkeypatch.setattr(grokbot_write, "RATE_LIMIT_PER_MINUTE", 0)
     assert client.get("/api/grokbot/v1/projects", headers=headers).status_code == 429
     too_large = client.post(
@@ -602,6 +606,54 @@ def test_grokbot_owner_status_rate_limit_and_body_limit(client, monkeypatch):
         content=b"x" * (5 * 1024 * 1024 + 1),
     )
     assert too_large.status_code == 413
+
+
+def test_grokbot_upload_sample_pdf_returns_relevance_rubric_v2(client, monkeypatch):
+    """Regression: new-paper screening must not KeyError; upload returns rubric v2."""
+    monkeypatch.setattr(extract, "run_extraction", fake_run_extraction)
+    monkeypatch.setattr(
+        auth,
+        "settings",
+        replace(auth.settings, grokbot_api_key="test-grokbot-key", grokbot_username="alice"),
+    )
+
+    def fake_screening(paragraphs, project_description, **kwargs):
+        return ScreeningSuggestion(
+            venue="ieee_tvcg",
+            venue_trusted="yes",
+            peer_reviewed="yes",
+            categories=["technique"],
+            relevance=2,
+            relevance_reason="Supports encoding and task design for ranking displays.",
+            relevance_basis="encoding",
+        )
+
+    monkeypatch.setattr(screening_extract, "run_screening_suggestion", fake_screening)
+    monkeypatch.setattr(
+        "app.main.screening_extract.suggest_screening_or_blank",
+        screening_extract.suggest_screening_or_blank,
+    )
+    monkeypatch.setattr(screening_extract, "credentials_configured", lambda: True)
+
+    login(client, "alice")
+    project = create_project(client, "Upload rubric project")
+    set_question(client, project["id"], rq="How do rankings mislead?")
+    headers = {"Authorization": "Bearer test-grokbot-key"}
+
+    response = client.post(
+        f"/api/grokbot/v1/projects/{project['id']}/papers",
+        headers=headers,
+        files={"file": ("sample.pdf", UPLOADED_PDF, "application/pdf")},
+    )
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["title"] == "Fake Paper"
+    assert payload["relevance_rubric_version"] == 2
+    assert payload["screening"]["relevance_rubric_version"] == 2
+    assert payload["screening"]["relevance_basis"] == "encoding"
+    assert payload["screening"]["relevance"] == 2
+    assert payload["ai_pending_review_count"] == 0
+    assert payload["id"] > 0
 
 
 def test_session_paper_returns_ai_review_and_suggestion_fields(client, monkeypatch):

@@ -109,6 +109,17 @@ app.add_middleware(
 )
 
 GROKBOT_MAX_BODY_BYTES = 5 * 1024 * 1024
+GROKBOT_PDF_UPLOAD_MAX_BODY_BYTES = 25 * 1024 * 1024
+
+
+def grokbot_max_body_bytes(path: str, method: str) -> int:
+    """JSON Grokbot writes stay at 5 MB; PDF upload may be larger."""
+    if method.upper() == "POST" and path.startswith("/api/grokbot/v1/projects/"):
+        parts = path.rstrip("/").split("/")
+        # /api/grokbot/v1/projects/{id}/papers
+        if len(parts) == 7 and parts[5].isdigit() and parts[6] == "papers":
+            return GROKBOT_PDF_UPLOAD_MAX_BODY_BYTES
+    return GROKBOT_MAX_BODY_BYTES
 
 
 class GrokbotBodyLimitMiddleware:
@@ -120,15 +131,16 @@ class GrokbotBodyLimitMiddleware:
             await self.app(scope, receive, send)
             return
 
+        limit = grokbot_max_body_bytes(scope.get("path", ""), scope.get("method", "GET"))
         headers = dict(scope.get("headers", []))
         content_length = headers.get(b"content-length")
         if content_length:
             try:
-                if int(content_length) > GROKBOT_MAX_BODY_BYTES:
-                    await self._reject(send)
+                if int(content_length) > limit:
+                    await self._reject(send, limit)
                     return
             except ValueError:
-                await self._reject(send)
+                await self._reject(send, limit)
                 return
 
         chunks = []
@@ -139,8 +151,8 @@ class GrokbotBodyLimitMiddleware:
                 return
             chunk = message.get("body", b"")
             size += len(chunk)
-            if size > GROKBOT_MAX_BODY_BYTES:
-                await self._reject(send)
+            if size > limit:
+                await self._reject(send, limit)
                 return
             chunks.append(message)
             if not message.get("more_body", False):
@@ -159,8 +171,9 @@ class GrokbotBodyLimitMiddleware:
         await self.app(scope, replay, send)
 
     @staticmethod
-    async def _reject(send):
-        body = b'{"detail":"Request body exceeds 5 MB."}'
+    async def _reject(send, limit: int = GROKBOT_MAX_BODY_BYTES):
+        mb = max(1, limit // (1024 * 1024))
+        body = f'{{"detail":"Request body exceeds {mb} MB."}}'.encode()
         await send(
             {
                 "type": "http.response.start",

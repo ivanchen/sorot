@@ -72,6 +72,9 @@ def blank_screening() -> dict[str, Any]:
         "relevance_source": "",
         "relevance_reason_source": "",
         "decision": "",
+        "ai_filled": False,
+        "ai_note": "",
+        "ai_suggestion": None,
     }
 
 

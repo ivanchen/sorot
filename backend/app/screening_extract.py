@@ -219,5 +219,6 @@ def suggest_screening_or_blank(
             paragraphs, project_description, system_prompt=system_prompt
         )
         return screening_from_ai(suggestion, existing)
-    except ExtractionError:
+    except Exception:
+        # Keep uploads usable if screening AI fails (validation, network, mapping bugs).
         return normalize_screening(existing)
