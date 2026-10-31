@@ -3,6 +3,7 @@ import {Link} from "react-router-dom";
 import {api} from "../api/client.js";
 import {projectsApi} from "../api/paths.js";
 import BrandMark from "../components/BrandMark.jsx";
+import UserMenu from "../components/UserMenu.jsx";
 
 export default function ProjectsView({username, onLogout}) {
   const [projects, setProjects] = useState([]);
@@ -40,16 +41,7 @@ export default function ProjectsView({username, onLogout}) {
           <span className="brand-name">Sorot</span>
         </span>
         <div className="header-right">
-          <span className="note">{username}</span>
-          <Link to="/settings/ai-prompts" className="button small">
-            AI prompts
-          </Link>
-          <Link to="/settings/grokbot-api" className="button small">
-            Grokbot API
-          </Link>
-          <button type="button" className="link" onClick={onLogout}>
-            Sign out
-          </button>
+          <UserMenu username={username} onLogout={onLogout} />
         </div>
       </header>
       <main className="app-main projects-home">

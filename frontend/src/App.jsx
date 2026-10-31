@@ -2,6 +2,7 @@ import {Navigate, Route, Routes, useLocation} from "react-router-dom";
 import {useCallback, useEffect, useState} from "react";
 import {api} from "./api/client.js";
 import LoginPage from "./pages/LoginPage.jsx";
+import LandingPage from "./pages/LandingPage.jsx";
 import ProjectsView from "./views/ProjectsView.jsx";
 import ProjectWorkspace from "./views/ProjectWorkspace.jsx";
 import PaperAuditPage from "./pages/PaperAuditPage.jsx";
@@ -13,7 +14,10 @@ export default function App() {
   const location = useLocation();
 
   useEffect(() => {
-    if (location.pathname === "/login") return;
+    if (location.pathname === "/" || location.pathname === "/login") {
+      setUsername("");
+      return;
+    }
     api("/api/me")
       .then((me) => setUsername(me.username))
       .catch(() => setUsername(""));
@@ -27,7 +31,7 @@ export default function App() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
-      <Route path="/" element={<Navigate to="/projects" replace />} />
+      <Route path="/" element={<LandingPage />} />
       <Route path="/projects" element={<ProjectsView username={username} onLogout={logout} />} />
       <Route path="/settings/ai-prompts" element={<AiPromptSettingsPage username={username} onLogout={logout} />} />
       <Route
