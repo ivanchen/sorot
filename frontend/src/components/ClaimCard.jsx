@@ -163,7 +163,7 @@ export default function ClaimCard({
 
   return (
     <div
-      className={`claim ${active ? "active" : ""}`}
+      className={`claim verdict-${claim.verdict || "pending"} ${active ? "active" : ""}`}
       role="button"
       tabIndex={0}
       onClick={() => onSelect(claim.id)}

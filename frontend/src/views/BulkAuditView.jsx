@@ -579,7 +579,7 @@ export default function BulkAuditView({projectId, onPapersChange}) {
               ))}
             </div>
             {current ? (
-              <div className="queue-detail claim active">
+              <div className={`queue-detail claim verdict-${current.verdict || "pending"} active`}>
                 <div className="row" style={{justifyContent: "space-between"}}>
                   <div>
                     <span className="badge b-inf">{current.column}</span>

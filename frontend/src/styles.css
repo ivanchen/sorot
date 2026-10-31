@@ -91,6 +91,10 @@ mark{background:var(--mark);color:inherit;padding:0 2px;border-radius:3px}
 .col h3{font-size:13px;margin:0;color:var(--accent)}
 .col-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin:0 0 6px}
 .claim{border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:8px;cursor:pointer;background:var(--surface)}
+.claim.verdict-pending{border-left:4px solid var(--muted);background:var(--bg)}
+.claim.verdict-correct{border-left:4px solid var(--ok);background:var(--ok-soft)}
+.claim.verdict-wrong{border-left:4px solid var(--bad);background:var(--bad-soft)}
+.claim.verdict-unsure{border-left:4px solid var(--warn);background:var(--warn-soft)}
 .claim.active{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
 .claim p{margin:0 0 6px}
 .correction{border-top:1px solid var(--line);padding-top:8px;margin-top:8px}
