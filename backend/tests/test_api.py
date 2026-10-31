@@ -13,7 +13,7 @@ from app.gap_review import ColumnAssessment, CompletenessReview
 from app.extract import ExtractedClaim, Extraction
 from app import pdf_storage
 from app.pdf import ParsedParagraph
-from app.models import ApiKey
+from app.models import ApiKey, AuditTrail
 from tests.conftest import login
 from tests.test_pdf import make_pdf
 
@@ -1057,6 +1057,60 @@ def test_wrong_claim_correction_reverifies_quote(client, monkeypatch):
     assert bad["highlight_rects"] == []
     assert bad["original_ai_text"] == "Ranked lists hide attribute combinations."
     assert bad["original_ai_quote"] == "Ranked lists hide how attributes combine"
+
+
+def test_wrong_claim_can_be_deleted_with_audit_record(client, session_factory, monkeypatch):
+    monkeypatch.setattr(extract, "run_extraction", fake_run_extraction)
+    login(client)
+    project = create_project(client)
+    paper = upload(client, project["id"]).json()
+    problem = paper["claims"][0]
+    _, claims_base = paper_paths(project["id"], paper["id"])
+    assert client.put(f"{claims_base}/{problem['id']}", json={"verdict": "wrong"}).status_code == 200
+
+    response = client.delete(f"{claims_base}/{problem['id']}")
+
+    assert response.status_code == 200
+    result = response.json()
+    assert result["deleted"] is True
+    assert result["claim_id"] == problem["id"]
+    assert result["paper"]["claim_count"] == len(paper["claims"]) - 1
+    remaining = client.get(f"/api/projects/{project['id']}/papers/{paper['id']}").json()
+    assert problem["id"] not in [claim["id"] for claim in remaining["claims"]]
+    with session_factory() as db:
+        event = db.query(AuditTrail).filter_by(action="wrong_claim_deleted").one()
+        assert event.actor == "human"
+        assert event.entity_id == problem["id"]
+        assert event.before_data["verdict"] == "wrong"
+
+
+def test_only_wrong_claims_can_be_deleted(client, monkeypatch):
+    monkeypatch.setattr(extract, "run_extraction", fake_run_extraction)
+    login(client)
+    project = create_project(client)
+    paper = upload(client, project["id"]).json()
+    problem = paper["claims"][0]
+    _, claims_base = paper_paths(project["id"], paper["id"])
+
+    response = client.delete(f"{claims_base}/{problem['id']}")
+
+    assert response.status_code == 409
+    assert client.get(f"/api/projects/{project['id']}/papers/{paper['id']}").json()["claims"]
+
+
+def test_wrong_verdict_counts_as_audited(client, monkeypatch):
+    monkeypatch.setattr(extract, "run_extraction", fake_run_extraction)
+    login(client)
+    project = create_project(client)
+    paper = upload(client, project["id"]).json()
+    problem = paper["claims"][0]
+    _, claims_base = paper_paths(project["id"], paper["id"])
+
+    assert client.put(f"{claims_base}/{problem['id']}", json={"verdict": "wrong"}).status_code == 200
+    progress = client.get(f"/api/projects/{project['id']}/audit/progress").json()
+
+    assert progress["audited_count"] == 1
+    assert progress["unaudited_count"] == len(paper["claims"]) - 1
 
 
 def test_correction_number_warnings(client, monkeypatch):

@@ -2034,6 +2034,38 @@ def update_claim(
     return claim_to_dict(claim)
 
 
+@app.delete("/api/projects/{project_id}/papers/{paper_id}/claims/{claim_id}")
+def delete_wrong_claim(
+    project_id: int,
+    paper_id: int,
+    claim_id: int,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    paper = owned_paper(db, user, project_id, paper_id)
+    claim = next((claim for claim in paper.claims if claim.id == claim_id), None)
+    if claim is None:
+        raise HTTPException(status_code=404, detail="Claim not found")
+    if claim.verdict != "wrong":
+        raise HTTPException(status_code=409, detail="Only claims marked Wrong can be deleted here")
+
+    before = claim_to_dict(claim)
+    record_audit(
+        db,
+        user=user,
+        project_id=project_id,
+        entity_type="claim",
+        entity_id=claim.id,
+        action="wrong_claim_deleted",
+        actor="human",
+        before=before,
+    )
+    paper.claims.remove(claim)
+    db.delete(claim)
+    db.commit()
+    return {"deleted": True, "claim_id": claim_id, "paper": paper_summary(paper)}
+
+
 @app.post("/api/projects/{project_id}/claims/{claim_id}/ai-suggestion/accept")
 @app.post("/api/projects/{project_id}/claims/{claim_id}/ai-review/accept")
 def accept_claim_ai_suggestion(

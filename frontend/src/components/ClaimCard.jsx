@@ -11,6 +11,8 @@ export default function ClaimCard({
   correctionDraft,
   onCorrectionChange,
   onReverifyClaim,
+  onDeleteWrongClaim,
+  deletingClaim,
   reverifying,
   onAcceptAi,
   onRejectAi,
@@ -349,6 +351,19 @@ export default function ClaimCard({
             {label}
           </button>
         ))}
+        {claim.verdict === "wrong" && onDeleteWrongClaim ? (
+          <button
+            type="button"
+            className="danger"
+            disabled={deletingClaim}
+            onClick={(event) => {
+              event.stopPropagation();
+              onDeleteWrongClaim(claim.id);
+            }}
+          >
+            {deletingClaim ? "Deleting…" : "Delete claim"}
+          </button>
+        ) : null}
       </div>
     </div>
   );

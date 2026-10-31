@@ -82,6 +82,8 @@ export default function AuditView({projectId, paperId, onBackToLibrary, onFinish
   const [columnSavedHint, setColumnSavedHint] = useState("");
   const [correctionDrafts, setCorrectionDrafts] = useState({});
   const [reverifyingId, setReverifyingId] = useState(null);
+  const [deletingClaimId, setDeletingClaimId] = useState(null);
+  const [claimActionError, setClaimActionError] = useState("");
   const [llmConfigured, setLlmConfigured] = useState(true);
   const [reviewing, setReviewing] = useState(false);
   const [reviewResult, setReviewResult] = useState(null);
@@ -328,6 +330,37 @@ export default function AuditView({projectId, paperId, onBackToLibrary, onFinish
     }
   }
 
+  async function deleteWrongClaim(claimId) {
+    if (!window.confirm("Delete this claim marked Wrong? This cannot be undone.")) return;
+    setDeletingClaimId(claimId);
+    setClaimActionError("");
+    try {
+      const result = await api(projectPaperClaimApi(projectId, paper.id, claimId), {
+        method: "DELETE",
+      });
+      setPaper((prev) => {
+        const claims = prev.claims.filter((claim) => claim.id !== claimId);
+        setColumnTexts((texts) => syncAutoColumns(claims, columnDirty, texts, prev.column_summaries));
+        return {...prev, claims};
+      });
+      setActiveClaimId((activeId) => {
+        if (activeId !== claimId) return activeId;
+        const nextClaim = paper.claims.find((claim) => claim.id !== claimId);
+        return nextClaim?.id ?? null;
+      });
+      onPaperMeta?.({...paper, ...result.paper});
+      setCorrectionDrafts((drafts) => {
+        const next = {...drafts};
+        delete next[claimId];
+        return next;
+      });
+    } catch (error) {
+      setClaimActionError(error.message || "Could not delete claim.");
+    } finally {
+      setDeletingClaimId(null);
+    }
+  }
+
   function onDraftChange(claimId, text) {
     setDraftTexts((prev) => ({...prev, [claimId]: text}));
   }
@@ -508,6 +541,7 @@ export default function AuditView({projectId, paperId, onBackToLibrary, onFinish
                 </label>
               </div>
               {columnRefreshError ? <div className="alert bad">{columnRefreshError}</div> : null}
+              {claimActionError ? <div className="alert bad">{claimActionError}</div> : null}
               <div>
                 {displayColumns.map((column) => {
                   const columnClaims = sortClaimsForAudit(
@@ -540,6 +574,8 @@ export default function AuditView({projectId, paperId, onBackToLibrary, onFinish
                           correctionDraft={correctionDrafts[claim.id]}
                           onCorrectionChange={onCorrectionChange}
                           onReverifyClaim={reverifyClaim}
+                          onDeleteWrongClaim={claim.verdict === "wrong" ? deleteWrongClaim : null}
+                          deletingClaim={deletingClaimId === claim.id}
                           reverifying={reverifyingId === claim.id}
                           onAcceptAi={acceptAiSuggestion}
                           onRejectAi={rejectAiSuggestion}
