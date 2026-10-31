@@ -114,3 +114,11 @@ export function projectScreeningSuggestionRejectApi(projectId, paperId) {
 export function projectRankingsApi(projectId) {
   return `/api/projects/${projectId}/rankings`;
 }
+
+export function projectBibliographySelectionApi(projectId) {
+  return `/api/projects/${projectId}/bibliography-selection`;
+}
+
+export function projectBibliographyExportApi(projectId) {
+  return `/api/projects/${projectId}/bibliography.bib`;
+}

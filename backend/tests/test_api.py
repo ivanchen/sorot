@@ -1024,6 +1024,60 @@ def test_audit_and_export_only_correct_claims(client, monkeypatch):
     assert rows[0]["Method"] == ""
 
 
+def test_bibliography_selection_controls_review_and_bib_exports(client, session_factory, monkeypatch):
+    monkeypatch.setattr(extract, "run_extraction", fake_run_extraction)
+    login(client)
+    project = create_project(client)
+    paper = upload(client, project["id"]).json()
+    sample_paper = client.post(f"/api/projects/{project['id']}/papers/sample").json()
+    selection_url = f"/api/projects/{project['id']}/bibliography-selection"
+
+    assert paper["bib_selected"] is True
+    assert sample_paper["bib_selected"] is True
+    initial_bib = client.get(f"/api/projects/{project['id']}/bibliography.bib")
+    assert initial_bib.status_code == 200
+    assert initial_bib.headers["content-disposition"].endswith('filename="bibliography.bib"')
+    assert "@misc{" in initial_bib.text
+    assert "Fake Paper" in initial_bib.text
+    assert "Sample: A Stacked-Bar Technique" in initial_bib.text
+
+    rejected_batch = client.put(
+        selection_url,
+        json={
+            "items": [
+                {"paper_id": paper["id"], "selected": False},
+                {"paper_id": 999999, "selected": False},
+            ]
+        },
+    )
+    assert rejected_batch.status_code == 404
+    assert client.get(f"/api/projects/{project['id']}/papers").json()[0]["bib_selected"] is True
+
+    saved = client.put(
+        selection_url,
+        json={"items": [{"paper_id": sample_paper["id"], "selected": False}]},
+    )
+    assert saved.status_code == 200
+    assert saved.json()["updated_count"] == 1
+    assert saved.json()["selected_count"] == 1
+
+    bibliography = client.get(f"/api/projects/{project['id']}/bibliography.bib").text
+    assert "Fake Paper" in bibliography
+    assert "Sample: A Stacked-Bar Technique" not in bibliography
+    preview = client.get(f"/api/projects/{project['id']}/review-preview").text
+    assert "Fake Paper - Ada Lovelace (2025)" in preview
+    assert "Sample: A Stacked-Bar Technique" not in preview
+    rows = list(csv.DictReader(io.StringIO(client.get(f"/api/projects/{project['id']}/review.csv").text)))
+    assert [row["title"] for row in rows] == ["Fake Paper"]
+
+    with session_factory() as db:
+        event = db.query(AuditTrail).filter_by(action="bibliography_selection_updated").one()
+        assert event.actor == "human"
+        assert event.entity_id == sample_paper["id"]
+        assert event.before_data == {"bib_selected": True}
+        assert event.after_data == {"bib_selected": False}
+
+
 def test_grokbot_and_human_can_update_paper_year(client, session_factory, monkeypatch):
     monkeypatch.setattr(extract, "run_extraction", fake_run_extraction)
     monkeypatch.setattr(

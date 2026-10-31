@@ -8,6 +8,7 @@ export const PROJECT_STAGES = [
   {id: "literature", label: "Literature", gate: false},
   {id: "audit", label: "Audit", gate: true},
   {id: "rank", label: "Rank", gate: false},
+  {id: "bibliography", label: "Bibliography", gate: false},
   {id: "review", label: "Literature review", gate: false},
 ];
 

@@ -1,3 +1,4 @@
+import {Link} from "react-router-dom";
 import {useEffect, useState} from "react";
 import {apiText} from "../../api/client.js";
 import {
@@ -10,7 +11,12 @@ import {
 export default function ReviewStage({projectId, project, papers}) {
   const [preview, setPreview] = useState("");
   const [rewriting, setRewriting] = useState(false);
-  const activePapers = papers.filter((p) => (p.screening?.decision || "") !== "discard");
+  const activePapers = papers.filter(
+    (paper) => paper.bib_selected && (paper.screening?.decision || "") !== "discard",
+  );
+  const selectionKey = activePapers
+    .map((paper) => `${paper.id}:${paper.review_rank ?? ""}:${paper.claim_count}:${paper.audited_count}`)
+    .join(",");
   const allAudited =
     activePapers.length > 0 &&
     activePapers.every((p) => p.claim_count > 0 && p.audited_count === p.claim_count);
@@ -21,7 +27,7 @@ export default function ReviewStage({projectId, project, papers}) {
       return;
     }
     apiText(projectReviewPreview(projectId)).then(setPreview);
-  }, [projectId, papers.length]);
+  }, [projectId, selectionKey]);
 
   async function rewriteFromAudit() {
     if (
@@ -45,7 +51,7 @@ export default function ReviewStage({projectId, project, papers}) {
       <header className="sh">
         <h2>Literature review</h2>
         <p className="lead">
-          Preview uses saved column answers when you have them; otherwise notes marked <b>Correct</b>. It does
+          Preview uses papers selected in <b>Bibliography</b> and saved column answers when available; otherwise notes marked <b>Correct</b>. It does
           not update by itself. Use <b>Rewrite from audit</b> to replace saved text with current Correct notes.
         </p>
       </header>
@@ -55,16 +61,16 @@ export default function ReviewStage({projectId, project, papers}) {
           <span>Lock your question when the review narrative is stable.</span>
         </div>
       )}
-      {papers.length > 0 && !allAudited && (
+      {activePapers.length > 0 && !allAudited && (
         <div className="gate-banner wait">
           <b>Audit incomplete</b>
           <span>Some papers still have unaudited notes. Export only includes Correct notes.</span>
         </div>
       )}
-      {papers.length === 0 ? (
+      {activePapers.length === 0 ? (
         <div className="empty">
-          <b>No papers to export</b>
-          Add and audit papers first.
+          <b>No papers selected</b>
+          <Link to={`/projects/${projectId}/bibliography`}>Choose papers in Bibliography</Link> before building your literature review.
         </div>
       ) : (
         <>

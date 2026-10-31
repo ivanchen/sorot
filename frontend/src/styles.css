@@ -233,6 +233,12 @@ button.small,.button.small{padding:5px 10px;font-size:13px}
 .rank-table .rank-col-pct,.rank-table .rank-cell-pct{width:6.5rem}
 .rank-table .rank-col-paper,.rank-table .rank-title-cell{width:22%;min-width:0}
 .rank-table .rank-col-status,.rank-table .rank-cell-status{width:9.5rem;vertical-align:top}
+.bibliography-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 0 12px;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+.bibliography-table{min-width:720px}
+.bibliography-table th:first-child,.bibliography-table td:first-child{width:5.5rem;text-align:center}
+.bibliography-table input[type=checkbox]{width:18px;height:18px;accent-color:var(--accent);vertical-align:middle}
+.bibliography-selected td{background:color-mix(in srgb,var(--accent-soft) 42%,var(--surface))}
+.button.disabled{opacity:.5;cursor:not-allowed}
 .rank-table .rank-cell-status .badge{display:block;width:fit-content;margin:0 0 4px}
 .rank-table .rank-col-rationale,.rank-table .rank-cell-rationale{width:auto;min-width:0}
 .rank-table th:nth-child(1),.rank-table th:nth-child(3),.rank-table th:nth-child(4){white-space:nowrap}

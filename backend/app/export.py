@@ -8,6 +8,8 @@ drop bulk-accepted rows entirely. Discarded papers (screening) are always omitte
 
 import csv
 import io
+import re
+import unicodedata
 
 from app.models import COLUMN_NAMES, Claim, Paper
 from app.screening import display_venue, is_discarded, normalize_screening
@@ -156,7 +158,11 @@ def _column_export_text(
 
 
 def exportable_papers(papers: list[Paper]) -> list[Paper]:
-    active = [paper for paper in papers if not is_discarded(paper.screening)]
+    active = [
+        paper
+        for paper in papers
+        if paper.bib_selected and not is_discarded(paper.screening)
+    ]
 
     def sort_key(paper: Paper) -> tuple:
         rank = paper.review_rank
@@ -165,6 +171,57 @@ def exportable_papers(papers: list[Paper]) -> list[Paper]:
         return (0, rank, paper.id)
 
     return sorted(active, key=sort_key)
+
+
+def _bibtex_escape(value: str) -> str:
+    escaped = []
+    replacements = {
+        "\\": r"\textbackslash{}",
+        "{": r"\{",
+        "}": r"\}",
+        "&": r"\&",
+        "%": r"\%",
+        "$": r"\$",
+        "#": r"\#",
+        "_": r"\_",
+    }
+    for character in value:
+        escaped.append(replacements.get(character, character))
+    return "".join(escaped)
+
+
+def _bibtex_key(paper: Paper) -> str:
+    first_author = (paper.authors.split(",")[0] if paper.authors else "").strip()
+    author_key = first_author.split()[-1] if first_author else "unknown"
+    title_words = re.findall(r"[A-Za-z0-9]+", unicodedata.normalize("NFKD", paper.title))
+    title_key = next((word for word in title_words if word.lower() not in {"a", "an", "the"}), "paper")
+    raw_key = f"{author_key}{paper.year or 'nd'}{title_key}".lower()
+    return re.sub(r"[^a-z0-9:_-]", "", unicodedata.normalize("NFKD", raw_key).encode("ascii", "ignore").decode()) or f"paper{paper.id}"
+
+
+def bibliography_bib(papers: list[Paper]) -> str:
+    entries = []
+    used_keys: set[str] = set()
+    for paper in exportable_papers(papers):
+        key_base = _bibtex_key(paper)
+        key = key_base
+        suffix = 2
+        while key in used_keys:
+            key = f"{key_base}{suffix}"
+            suffix += 1
+        used_keys.add(key)
+
+        authors = paper.authors.strip() or "Unknown"
+        if " and " not in authors:
+            authors = " and ".join(author.strip() for author in authors.split(",") if author.strip())
+        fields = [
+            f"  author = {{{_bibtex_escape(authors)}}}",
+            f"  title = {{{_bibtex_escape(paper.title or paper.filename)}}}",
+        ]
+        if paper.year.strip():
+            fields.append(f"  year = {{{_bibtex_escape(paper.year.strip())}}}")
+        entries.append("@misc{" + key + ",\n" + ",\n".join(fields) + "\n}")
+    return "\n\n".join(entries) + ("\n" if entries else "")
 
 
 def _screening_csv_cells(paper: Paper) -> list[str]:

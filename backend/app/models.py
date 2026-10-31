@@ -2,7 +2,7 @@
 
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -101,6 +101,7 @@ class Paper(Base):
     year: Mapped[str] = mapped_column(String(16), nullable=False, default="")
     column_summaries: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     screening: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    bib_selected: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     review_rank: Mapped[int | None] = mapped_column(Integer, nullable=True)
     closeness_pct: Mapped[int | None] = mapped_column(Integer, nullable=True)
     closeness_rationale: Mapped[str | None] = mapped_column(Text, nullable=True)

@@ -82,6 +82,12 @@ API is limited to the signed-in account that created the key:
   `POST .../screening-suggestion/bulk`, `POST .../screening-suggestion/bulk/undo`.
 - Rankings for Literature review order:
   `PUT .../rankings` with `review_rank`, `closeness_pct`, `closeness_rationale`.
+- Bibliography selection: the signed-in user chooses papers after Rank. Selection
+  controls the Literature review preview and Markdown/CSV exports.
+  `PUT /api/projects/{project_id}/bibliography-selection` accepts
+  `{"items":[{"paper_id":2,"selected":true}]}`.
+  `GET /api/projects/{project_id}/bibliography.bib` downloads selected papers as
+  BibTeX `@misc` entries with author, title, and year.
 - Completeness checklist (defaults; optional override in project settings):
   `GET .../completeness-checklist`.
 - Missing claim suggestions (pending Accept; not counted until accepted):
@@ -136,6 +142,10 @@ curl -X POST -H "$AUTH_HEADER" -H "Content-Type: application/json" \
 curl -H "$AUTH_HEADER" \
   "$SOROT_URL/api/grokbot/v1/projects/1/audit/progress"
 ```
+
+The **Bibliography** step follows **Rank**. Papers are selected by default; change
+the selection there before moving to **Literature review**. Markdown, CSV, and
+BibTeX exports include only selected, non-discarded papers.
 
 For a suggestion response's `batch_id`, the undo endpoints are
 `POST /api/grokbot/v1/projects/{project_id}/claims/ai-review/bulk/undo`,

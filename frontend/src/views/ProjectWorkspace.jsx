@@ -7,6 +7,7 @@ import QuestionStage from "./stages/QuestionStage.jsx";
 import LiteratureStage from "./stages/LiteratureStage.jsx";
 import AuditStage from "./stages/AuditStage.jsx";
 import RankStage from "./stages/RankStage.jsx";
+import BibliographyStage from "./stages/BibliographyStage.jsx";
 import ReviewStage from "./stages/ReviewStage.jsx";
 
 const STAGE_IDS = PROJECT_STAGES.map((item) => item.id);
@@ -95,6 +96,7 @@ export default function ProjectWorkspace({username, onLogout}) {
   const questionKeys = ["why", "rq", "plan", "hyp", "validation", "falsify"];
   const questionFilled = questionKeys.filter((key) => (q[key] ?? "").trim()).length;
   const activePapers = papers.filter((p) => (p.screening?.decision || "") !== "discard");
+  const bibliographyPapers = activePapers.filter((paper) => paper.bib_selected);
   const allAudited =
     activePapers.length > 0 &&
     activePapers.every((p) => p.claim_count > 0 && p.audited_count === p.claim_count);
@@ -121,7 +123,16 @@ export default function ProjectWorkspace({username, onLogout}) {
         ? `${activePapers.filter((p) => p.review_rank != null && p.closeness_pct != null).length} of ${activePapers.length} ranked`
         : "No papers",
     },
-    review: {done: allAudited && activePapers.length > 0, text: "Export matrix"},
+    bibliography: {
+      done: bibliographyPapers.length > 0,
+      text: `${bibliographyPapers.length} selected`,
+    },
+    review: {
+      done:
+        bibliographyPapers.length > 0 &&
+        bibliographyPapers.every((paper) => paper.claim_count > 0 && paper.audited_count === paper.claim_count),
+      text: bibliographyPapers.length ? `${bibliographyPapers.length} selected` : "Select papers first",
+    },
   };
 
   return (
@@ -150,6 +161,9 @@ export default function ProjectWorkspace({username, onLogout}) {
       )}
       {stage === "rank" && (
         <RankStage projectId={projectId} papers={papers} onPapersChange={loadPapers} />
+      )}
+      {stage === "bibliography" && (
+        <BibliographyStage projectId={projectId} papers={papers} onPapersChange={loadPapers} />
       )}
       {stage === "review" && <ReviewStage projectId={projectId} project={project} papers={papers} />}
     </ProjectShell>

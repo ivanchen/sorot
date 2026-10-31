@@ -40,7 +40,7 @@ from app import gap_review
 from app.auth import current_user, grokbot_user, verify_password
 from app.config import settings
 from app.db import get_db
-from app.export import paper_markdown, review_csv, review_markdown
+from app.export import bibliography_bib, paper_markdown, review_csv, review_markdown
 from app.models import (
     ApiKey,
     AuditTrail,
@@ -430,6 +430,15 @@ class RankingsUpdateBody(BaseModel):
     items: list[RankingItem]
 
 
+class BibliographySelectionItem(BaseModel):
+    paper_id: int
+    selected: bool
+
+
+class BibliographySelectionBody(BaseModel):
+    items: list[BibliographySelectionItem] = Field(min_length=1, max_length=500)
+
+
 class GrokbotClaimSuggestionItem(BaseModel):
     column: str
     kind: str = "extract"
@@ -539,6 +548,7 @@ def paper_summary(paper: Paper) -> dict:
         "title": paper.title,
         "authors": paper.authors,
         "year": paper.year,
+        "bib_selected": paper.bib_selected,
         "claim_count": len(countable),
         "audited_count": human_or_bulk,
         "unaudited_count": unaudited,
@@ -2325,6 +2335,54 @@ def put_project_rankings(
     return _apply_rankings(db, user, project_id, body)
 
 
+@app.put("/api/projects/{project_id}/bibliography-selection")
+def update_bibliography_selection(
+    project_id: int,
+    body: BibliographySelectionBody,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    owned_project(db, user, project_id)
+    paper_ids = [item.paper_id for item in body.items]
+    if len(set(paper_ids)) != len(paper_ids):
+        raise HTTPException(status_code=422, detail="Each paper_id may appear only once")
+
+    papers = {
+        paper.id: paper
+        for paper in db.scalars(
+            select(Paper).where(Paper.project_id == project_id, Paper.user_id == user.id)
+        )
+    }
+    if any(paper_id not in papers for paper_id in paper_ids):
+        raise HTTPException(status_code=404, detail="Paper not found in this project")
+
+    changed = 0
+    for item in body.items:
+        paper = papers[item.paper_id]
+        if paper.bib_selected == item.selected:
+            continue
+        before = {"bib_selected": paper.bib_selected}
+        paper.bib_selected = item.selected
+        record_audit(
+            db,
+            user=user,
+            project_id=project_id,
+            entity_type="paper",
+            entity_id=paper.id,
+            action="bibliography_selection_updated",
+            actor="human",
+            before=before,
+            after={"bib_selected": paper.bib_selected},
+        )
+        changed += 1
+    db.commit()
+    return {
+        "updated_count": changed,
+        "selected_count": sum(1 for paper in papers.values() if paper.bib_selected),
+        "papers": [paper_summary(paper) for paper in papers.values()],
+    }
+
+
 # ---------- project audit queue & bulk accept ----------
 
 
@@ -2662,6 +2720,21 @@ def export_review_csv(
     )
 
 
+@app.get("/api/projects/{project_id}/bibliography.bib")
+def export_bibliography(
+    project_id: int,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    project = owned_project(db, user, project_id)
+    bibtex = bibliography_bib(project_papers(db, project))
+    return Response(
+        bibtex,
+        media_type="application/x-bibtex; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="bibliography.bib"'},
+    )
+
+
 @app.get("/api/projects/{project_id}/audit-trail.csv")
 def export_audit_trail_csv(
     project_id: int,
@@ -2708,7 +2781,7 @@ def rewrite_review_from_audit(
     project = owned_project(db, user, project_id)
     papers = project_papers(db, project)
     for paper in papers:
-        if is_discarded(paper.screening):
+        if is_discarded(paper.screening) or not paper.bib_selected:
             continue
         paper.column_summaries = summaries_from_correct_claims(paper)
     db.commit()
