@@ -1,6 +1,6 @@
 import {useState} from "react";
-import {Link} from "react-router-dom";
 import BrandMark from "../components/BrandMark.jsx";
+import UserMenu from "../components/UserMenu.jsx";
 
 export const SIDEBAR_PAGES = [
   {id: "project", label: "Your project", icon: "project"},
@@ -15,7 +15,6 @@ function SidebarIcon({name}) {
     add: <><path d="M12 5v14M5 12h14" /></>,
     papers: <><path d="M7 3h10l4 4v14H7z" /><path d="M17 3v5h5M10 13h8M10 17h8" /><path d="M3 7v14h14" /></>,
     audit: <><path d="m4 12 5 5L20 6" /><path d="M4 4h7M4 20h7" /></>,
-    key: <><circle cx="8" cy="15" r="4" /><path d="m11 12 9-9 2 2-2 2 2 2-3 3-2-2-3 3" /></>,
   };
   return (
     <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
@@ -54,10 +53,7 @@ export default function AppShell({
         </a>
         {headerSubtitle ? <span className="app-header-context">{headerSubtitle}</span> : null}
         <div className="header-right">
-          <span className="note">{username}</span>
-          <button type="button" className="link" onClick={onLogout}>
-            Sign out
-          </button>
+          <UserMenu username={username} onLogout={onLogout} />
         </div>
       </header>
       <div className="app-body">
@@ -88,15 +84,6 @@ export default function AppShell({
               <span className="sidebar-link-label">{item.label}</span>
             </button>
           ))}
-          <Link
-            to="/settings/grokbot-api"
-            className="sidebar-link"
-            aria-label="Grokbot API"
-            title={sidebarCollapsed ? "Grokbot API" : undefined}
-          >
-            <SidebarIcon name="key" />
-            <span className="sidebar-link-label">Grokbot API</span>
-          </Link>
         </nav>
         <main className="app-main">{children}</main>
       </div>

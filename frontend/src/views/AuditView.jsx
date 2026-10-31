@@ -20,43 +20,12 @@ import {
   projectPaperColumnRefreshApi,
 } from "../api/paths.js";
 
-const AI_VERDICT_RISK = {
-  incorrect: 0,
-  not_found: 1,
-  partly_correct: 2,
-  correct: 3,
-};
-
-const CONFIDENCE_RISK = {
-  low: 0,
-  medium: 1,
-  high: 2,
-};
-
 function isAiPendingClaim(claim) {
   return (
     claim.ai_review?.status === "pending" ||
     claim.origin === "grokbot_suggestion" ||
     claim.verdict_source === "grokbot"
   );
-}
-
-function claimRiskRank(claim) {
-  const verdict = claim.ai_review?.verdict || (claim.origin === "grokbot_suggestion" ? "not_found" : "");
-  const confidence = claim.ai_review?.confidence || "medium";
-  const verdictRank = AI_VERDICT_RISK[verdict] ?? 99;
-  const confidenceRank = CONFIDENCE_RISK[confidence] ?? 1;
-  return verdictRank * 10 + confidenceRank;
-}
-
-function sortClaimsForAudit(claims) {
-  return [...claims].sort((a, b) => {
-    const aPending = isAiPendingClaim(a);
-    const bPending = isAiPendingClaim(b);
-    if (aPending && bPending) return claimRiskRank(a) - claimRiskRank(b);
-    if (aPending !== bPending) return aPending ? -1 : 1;
-    return 0;
-  });
 }
 
 function claimMatchesFilters(claim, {filter, confidenceFilter, verdictFilter}) {
@@ -172,7 +141,7 @@ export default function AuditView({projectId, paperId, onBackToLibrary, onFinish
   }, [paper, draftTexts]);
 
   const filteredClaims = useMemo(() => {
-    return sortClaimsForAudit(claimsForRender.filter((c) => claimMatchesFilters(c, filterState)));
+    return claimsForRender.filter((c) => claimMatchesFilters(c, filterState));
   }, [claimsForRender, filterState]);
 
   const aiPendingCount = useMemo(
@@ -544,9 +513,7 @@ export default function AuditView({projectId, paperId, onBackToLibrary, onFinish
               {claimActionError ? <div className="alert bad">{claimActionError}</div> : null}
               <div>
                 {displayColumns.map((column) => {
-                  const columnClaims = sortClaimsForAudit(
-                    filteredClaims.filter((c) => c.column === column),
-                  );
+                  const columnClaims = filteredClaims.filter((c) => c.column === column);
                   return (
                     <div key={column} className="col">
                       <div className="col-head">

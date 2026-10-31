@@ -13,6 +13,7 @@ a{color:var(--accent)}
 .wrap{width:100%;max-width:none;margin:0;padding:16px clamp(16px,2.5vw,32px)}
 .app{min-height:100vh;display:flex;flex-direction:column}
 .app-header{display:flex;align-items:center;gap:16px;padding:12px clamp(16px,2.5vw,32px);background:var(--surface);border-bottom:1px solid var(--line)}
+header.app-header{margin-bottom:0}
 .brand{display:inline-flex;align-items:center;gap:10px;color:var(--text);text-decoration:none;font-weight:600;font-size:18px;flex-shrink:0}
 .brand-mark{display:block;width:32px;height:32px;border-radius:8px;object-fit:contain;background:#fff;border:1px solid var(--line);flex-shrink:0}
 .brand-name{letter-spacing:-0.02em}
@@ -50,6 +51,22 @@ header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:s
 h1{font-size:18px;margin:0}
 h2{font-size:17px;margin:0 0 10px}
 .header-right{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-left:auto}
+.user-menu{position:relative;z-index:20}
+.user-menu-trigger{display:flex;align-items:center;gap:9px;min-height:40px;padding:4px 10px 4px 5px;border:1px solid transparent;border-radius:10px;background:transparent;color:var(--text)}
+.user-menu-trigger:hover,.user-menu-trigger[aria-expanded="true"]{border-color:var(--line);background:var(--bg)}
+.user-avatar{width:30px;height:30px;flex:none;display:grid;place-items:center;border-radius:50%;background:var(--accent-soft);color:var(--accent);font-size:13px;font-weight:700}
+.user-menu-name{max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;font-weight:600}
+.user-menu-trigger svg{width:14px;height:14px;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;color:var(--muted)}
+.user-menu-popover{position:absolute;top:calc(100% + 8px);right:0;width:230px;padding:7px;background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 32px rgb(31 31 28 / 14%)}
+.user-menu-heading{display:flex;align-items:center;gap:10px;padding:9px}
+.user-menu-heading .user-avatar{width:36px;height:36px}
+.user-menu-heading b,.user-menu-heading small{display:block;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.user-menu-heading b{font-size:14px}
+.user-menu-heading small{font-size:12px;color:var(--muted)}
+.user-menu-divider{height:1px;margin:5px 3px;background:var(--line)}
+.user-menu-item{display:flex;align-items:center;width:100%;min-height:38px;padding:8px 10px;border:0;border-radius:7px;background:transparent;color:var(--text);text-align:left;text-decoration:none;font:inherit;font-size:14px;cursor:pointer}
+.user-menu-item:hover{background:var(--bg);color:var(--accent)}
+.user-menu-signout:hover{background:var(--bad-soft);color:var(--bad)}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px}
 button,.button{font:inherit;cursor:pointer;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--text);padding:8px 12px;text-decoration:none;display:inline-block}
 button:hover,.button:hover{border-color:var(--accent)}

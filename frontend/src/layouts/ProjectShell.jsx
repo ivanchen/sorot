@@ -1,6 +1,7 @@
 import {useState} from "react";
 import {Link} from "react-router-dom";
 import BrandMark from "../components/BrandMark.jsx";
+import UserMenu from "../components/UserMenu.jsx";
 
 export const PROJECT_STAGES = [
   {id: "question", label: "Question", gate: true},
@@ -51,13 +52,7 @@ export default function ProjectShell({
         />
         {headerExtra}
         <div className="header-right">
-          <span className="note">{username}</span>
-          <Link to="/settings/ai-prompts" className="button small">
-            AI prompts
-          </Link>
-          <button type="button" className="link" onClick={onLogout}>
-            Sign out
-          </button>
+          <UserMenu username={username} onLogout={onLogout} />
         </div>
       </header>
       <div className="app-body rb-body">
