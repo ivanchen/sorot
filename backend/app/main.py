@@ -2677,6 +2677,32 @@ def projects_spa(request: Request, _rest: str = ""):
     return _spa_index()
 
 
+@app.get("/settings", include_in_schema=False)
+@app.get("/settings/{_rest:path}", include_in_schema=False)
+def settings_spa(request: Request, _rest: str = ""):
+    if request.session.get("user_id") is None:
+        return RedirectResponse("/login")
+    return _spa_index()
+
+
 _assets_dir = FRONTEND_DIST / "assets"
 if _assets_dir.is_dir():
     app.mount("/assets", StaticFiles(directory=_assets_dir), name="assets")
+
+
+@app.get("/{name}", include_in_schema=False)
+def frontend_root_static(name: str):
+    """Serve Vite public/ files copied to dist root (favicon, app icons, manifest)."""
+    if not name or "/" in name or "\\" in name or name.startswith("."):
+        raise HTTPException(status_code=404, detail="Not found")
+    # Keep SPA / API paths from being swallowed if registration order changes.
+    if name in {"api", "assets", "login", "projects", "settings", "docs", "openapi.json", "redoc"}:
+        raise HTTPException(status_code=404, detail="Not found")
+    candidate = (FRONTEND_DIST / name).resolve()
+    try:
+        candidate.relative_to(FRONTEND_DIST.resolve())
+    except ValueError as error:
+        raise HTTPException(status_code=404, detail="Not found") from error
+    if not candidate.is_file():
+        raise HTTPException(status_code=404, detail="Not found")
+    return FileResponse(candidate)

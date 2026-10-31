@@ -142,7 +142,7 @@ export default function GrokbotApiSettingsPage({username, onLogout}) {
             <li><code>PATCH .../papers/&lt;paper_id&gt;/claims/&lt;claim_id&gt;/ai-review</code> — pending AI claim review.</li>
             <li><code>POST .../claims/ai-review/bulk</code> and <code>.../ai-review/bulk/undo</code>.</li>
             <li><code>PUT</code>/<code>DELETE .../papers/&lt;paper_id&gt;/screening-suggestion</code> (+ bulk / undo).</li>
-            <li><code>PUT .../rankings</code> — closeness order for Literature review.</li>
+            <li><code>PUT .../rankings</code> — usefulness order for Literature review.</li>
             <li><code>GET .../completeness-checklist</code> — per-column missing-claim checklist.</li>
             <li><code>POST .../papers/&lt;paper_id&gt;/claim-suggestions</code> and <code>POST .../claim-suggestions/undo</code>.</li>
           </ul>

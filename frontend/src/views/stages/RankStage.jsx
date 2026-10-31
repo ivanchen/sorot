@@ -153,7 +153,7 @@ export default function RankStage({projectId, papers, onPapersChange}) {
       });
       for (const item of items) {
         if (item.closeness_pct != null && (item.closeness_pct < 0 || item.closeness_pct > 100)) {
-          throw new Error("Closeness % must be between 0 and 100.");
+          throw new Error("Usefulness % must be between 0 and 100.");
         }
       }
       await api(projectRankingsApi(projectId), {
@@ -187,7 +187,7 @@ export default function RankStage({projectId, papers, onPapersChange}) {
       <header className="sh">
         <h2>Rank</h2>
         <p className="lead">
-          Order active papers by closeness to the paper you want to write. Rationale defaults from So what /
+          Order active papers by usefulness for the paper you want to write. Rationale defaults from So what /
           relevance reason. Grokbot can also write rankings via API; you can edit here.
         </p>
       </header>
@@ -199,7 +199,7 @@ export default function RankStage({projectId, papers, onPapersChange}) {
       ) : (
         <>
           <p className="note">
-            {rankedCount} of {active.length} have both rank and closeness %.{" "}
+            {rankedCount} of {active.length} have both rank and usefulness %.{" "}
             {selectedCount} selected (Core/Backup)
             {undecidedCount ? ` · ${undecidedCount} with no decision yet` : ""}.{" "}
             {auditedCount} of {active.length} fully audited
@@ -261,12 +261,12 @@ export default function RankStage({projectId, papers, onPapersChange}) {
                   />
                   <SortableTh
                     columnKey="closeness"
-                    label="%"
+                    label="Usefulness %"
                     sortKey={sortKey}
                     sortDir={sortDir}
                     onSort={onSort}
                   />
-                  <th scope="col">Rationale (from So what)</th>
+                  <th scope="col">Why useful (from So what)</th>
                 </tr>
               </thead>
               <tbody>
@@ -326,7 +326,7 @@ export default function RankStage({projectId, papers, onPapersChange}) {
                           max={100}
                           className="screening-select"
                           value={d.closeness_pct}
-                          aria-label={`Closeness for ${title}`}
+                          aria-label={`Usefulness % for ${title}`}
                           onChange={(e) => updateDraft(paper.id, {closeness_pct: e.target.value})}
                         />
                       </td>
@@ -335,7 +335,7 @@ export default function RankStage({projectId, papers, onPapersChange}) {
                           rows={4}
                           className="rank-rationale"
                           value={d.closeness_rationale}
-                          aria-label={`Rationale for ${title}`}
+                          aria-label={`Why useful for ${title}`}
                           onChange={(e) => updateDraft(paper.id, {closeness_rationale: e.target.value})}
                         />
                       </td>

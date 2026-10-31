@@ -185,7 +185,7 @@ button.small,.button.small{padding:5px 10px;font-size:13px}
 .rank-stage .table-wrap{width:100%}
 .rank-table.screening-table{min-width:0;table-layout:fixed;width:100%}
 .rank-table .rank-col-rank,.rank-table .rank-cell-rank{width:3.25rem}
-.rank-table .rank-col-pct,.rank-table .rank-cell-pct{width:4rem}
+.rank-table .rank-col-pct,.rank-table .rank-cell-pct{width:6.5rem}
 .rank-table .rank-col-paper,.rank-table .rank-title-cell{width:22%;min-width:0}
 .rank-table .rank-col-status,.rank-table .rank-cell-status{width:9.5rem;vertical-align:top}
 .rank-table .rank-cell-status .badge{display:block;width:fit-content;margin:0 0 4px}

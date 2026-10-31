@@ -573,6 +573,19 @@ def test_grokbot_screening_bulk_project_undo_and_human_edit_routes(client, monke
     assert project_undo.json()["cleared"] == 1
 
 
+def test_frontend_serves_vite_public_icons(client, monkeypatch, tmp_path):
+    """Cloud serves only /assets unless dist-root public files are exposed."""
+    from app import main as main_mod
+
+    icon = tmp_path / "icon-192.png"
+    icon.write_bytes(b"\x89PNG\r\n\x1a\nfake-icon")
+    monkeypatch.setattr(main_mod, "FRONTEND_DIST", tmp_path)
+    response = client.get("/icon-192.png")
+    assert response.status_code == 200
+    assert response.content.startswith(b"\x89PNG")
+    assert client.get("/nope.png").status_code == 404
+
+
 def test_grokbot_owner_status_rate_limit_and_body_limit(client, monkeypatch):
     from app import grokbot_write
     from app.main import grokbot_max_body_bytes
