@@ -25,7 +25,7 @@ const RISK_LABELS = {
   loose_quote: "Loose quote match",
   low_risk: "Low risk",
   new_claim_suggestion: "Missing claim suggestion",
-  ai_review: "Grokbot review",
+  ai_review: "AI cross-check",
 };
 
 function ProgressPanel({progress}) {
@@ -585,11 +585,11 @@ export default function BulkAuditView({projectId, onPapersChange}) {
                     <span className="badge b-inf">{current.column}</span>
                     <span className="badge b-muted">{current.kind}</span>
                     {currentIsNewSuggestion ? (
-                      <span className="badge b-warn">AI-suggested, pending review</span>
+                      <span className="badge b-warn">AI-suggested · needs review</span>
                     ) : null}
                     {currentIsAiAudit ? (
                       <span className="badge b-warn">
-                        AI review: {current.ai_review?.verdict?.replaceAll("_", " ") || "pending"} · {current.ai_review?.confidence || "—"}
+                        AI cross-check: {current.ai_review?.verdict?.replaceAll("_", " ") || "pending"} · {current.ai_review?.confidence || "—"}
                       </span>
                     ) : null}
                     {current.verdict_source === "grokbot_accepted" ? (
@@ -614,7 +614,7 @@ export default function BulkAuditView({projectId, onPapersChange}) {
                 <p dangerouslySetInnerHTML={{__html: highlightNumbers(current.text)}} />
                 {current.quote ? <div className="quote">“{current.quote}”</div> : null}
                 {current.ai_review?.note ? (
-                  <div className="alert inf">Grokbot note: {current.ai_review.note}</div>
+                  <div className="alert inf">AI cross-check note: {current.ai_review.note}</div>
                 ) : null}
                 {current.ai_review?.confidence_reason ? (
                   <p className="note">{current.ai_review.confidence_reason}</p>

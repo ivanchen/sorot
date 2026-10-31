@@ -36,17 +36,17 @@ export default function ClaimCard({
   const bulkBadge =
     claim.verdict_source === "bulk" ? <span className="badge b-inf">Bulk-accepted</span> : null;
   const grokbotBadge = pendingNewClaim ? (
-    <span className="badge b-warn">AI-suggested, pending</span>
+    <span className="badge b-warn">AI-suggested, need review</span>
   ) : pendingAiReview ? (
     <span className="badge b-warn">
-      AI review: {(aiReview.verdict || "pending").replaceAll("_", " ")} · {aiReview.confidence || "—"}
+      AI cross-check: {(aiReview.verdict || "pending").replaceAll("_", " ")} · {aiReview.confidence || "—"}
     </span>
   ) : aiReview ? (
     <span className="badge b-warn">
-      AI review: {(aiReview.verdict || "—").replaceAll("_", " ")} · {aiReview.confidence || "—"} ({aiReview.status})
+      AI cross-check: {(aiReview.verdict || "—").replaceAll("_", " ")} · {aiReview.confidence || "—"} ({aiReview.status})
     </span>
   ) : claim.verdict_source === "grokbot" ? (
-    <span className="badge b-warn">AI-audited, pending review</span>
+    <span className="badge b-warn">AI cross-check · needs review</span>
   ) : null;
   let badge = null;
   let extra = null;
@@ -256,7 +256,7 @@ export default function ClaimCard({
               </div>
             </>
           ) : (
-            <span className="note">Grokbot reviewed · {aiReview.status}</span>
+            <span className="note">AI cross-check · {aiReview.status}</span>
           )}
         </div>
       ) : null}
