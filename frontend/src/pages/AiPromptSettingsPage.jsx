@@ -1,6 +1,7 @@
 import {useEffect, useState} from "react";
 import {Link} from "react-router-dom";
 import {api} from "../api/client.js";
+import BrandMark from "../components/BrandMark.jsx";
 
 function draftsFromPrompts(promptList) {
   const initial = {};
@@ -67,9 +68,7 @@ export default function AiPromptSettingsPage({username, onLogout}) {
     <div className="app">
       <header className="app-header">
         <Link to="/projects" className="brand">
-          <span className="brand-mark" aria-hidden="true">
-            S
-          </span>
+          <BrandMark />
           <span className="brand-name">Sorot</span>
         </Link>
         <span className="app-header-context">AI prompt settings</span>

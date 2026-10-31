@@ -2,6 +2,7 @@ import {useCallback, useEffect, useState} from "react";
 import {Link} from "react-router-dom";
 import {api} from "../api/client.js";
 import {projectsApi} from "../api/paths.js";
+import BrandMark from "../components/BrandMark.jsx";
 
 export default function ProjectsView({username, onLogout}) {
   const [projects, setProjects] = useState([]);
@@ -35,9 +36,7 @@ export default function ProjectsView({username, onLogout}) {
     <div className="app">
       <header className="app-header">
         <span className="brand">
-          <span className="brand-mark" aria-hidden="true">
-            S
-          </span>
+          <BrandMark />
           <span className="brand-name">Sorot</span>
         </span>
         <div className="header-right">

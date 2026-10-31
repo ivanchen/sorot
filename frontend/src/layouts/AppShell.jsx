@@ -1,4 +1,5 @@
 import {Link} from "react-router-dom";
+import BrandMark from "../components/BrandMark.jsx";
 
 export const SIDEBAR_PAGES = [
   {id: "project", label: "Your project"},
@@ -20,9 +21,7 @@ export default function AppShell({
     <div className="app">
       <header className="app-header">
         <a href="/" className="brand" onClick={onHome}>
-          <span className="brand-mark" aria-hidden="true">
-            S
-          </span>
+          <BrandMark />
           <span className="brand-name">Sorot</span>
         </a>
         {headerSubtitle ? <span className="app-header-context">{headerSubtitle}</span> : null}

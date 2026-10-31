@@ -1,4 +1,5 @@
 import {Link} from "react-router-dom";
+import BrandMark from "../components/BrandMark.jsx";
 
 export const PROJECT_STAGES = [
   {id: "question", label: "Question", gate: true},
@@ -24,9 +25,7 @@ export default function ProjectShell({
     <div className="app rb-app">
       <header className="app-header rb-top">
         <Link to="/projects" className="brand">
-          <span className="brand-mark" aria-hidden="true">
-            S
-          </span>
+          <BrandMark />
           <span className="brand-name">Sorot</span>
         </Link>
         <input
