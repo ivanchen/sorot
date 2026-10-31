@@ -1024,6 +1024,48 @@ def test_audit_and_export_only_correct_claims(client, monkeypatch):
     assert rows[0]["Method"] == ""
 
 
+def test_grokbot_and_human_can_update_paper_year(client, session_factory, monkeypatch):
+    monkeypatch.setattr(extract, "run_extraction", fake_run_extraction)
+    monkeypatch.setattr(
+        auth,
+        "settings",
+        replace(auth.settings, grokbot_api_key="test-grokbot-key", grokbot_username="alice"),
+    )
+    login(client, "alice")
+    project = create_project(client)
+    paper = upload(client, project["id"]).json()
+    base = f"/api/projects/{project['id']}/papers/{paper['id']}"
+    grokbot_headers = {"Authorization": "Bearer test-grokbot-key"}
+
+    grokbot_update = client.patch(
+        f"/api/grokbot/v1/projects/{project['id']}/papers/{paper['id']}/metadata",
+        headers=grokbot_headers,
+        json={"year": "2020"},
+    )
+    assert grokbot_update.status_code == 200
+    assert grokbot_update.json()["year"] == "2020"
+
+    human_update = client.patch(f"{base}/metadata", json={"year": "2021"})
+    assert human_update.status_code == 200
+    assert human_update.json()["year"] == "2021"
+
+    with session_factory() as db:
+        events = (
+            db.query(AuditTrail)
+            .filter_by(entity_type="paper", entity_id=paper["id"], action="paper_year_updated")
+            .order_by(AuditTrail.id)
+            .all()
+        )
+        assert [(event.actor, event.after_data["year"]) for event in events] == [
+            ("grokbot", "2020"),
+            ("human", "2021"),
+        ]
+
+    invalid = client.patch(f"{base}/metadata", json={"year": "year-value-too-long"})
+    assert invalid.status_code == 422
+    assert client.get(base).json()["year"] == "2021"
+
+
 def test_wrong_claim_correction_reverifies_quote(client, monkeypatch):
     monkeypatch.setattr(extract, "run_extraction", fake_run_extraction)
     login(client)

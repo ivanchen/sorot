@@ -22,6 +22,10 @@ export function projectPaperApi(projectId, paperId) {
   return `/api/projects/${projectId}/papers/${paperId}`;
 }
 
+export function projectPaperMetadataApi(projectId, paperId) {
+  return `/api/projects/${projectId}/papers/${paperId}/metadata`;
+}
+
 export function projectPaperScreeningApi(projectId, paperId) {
   return `/api/projects/${projectId}/papers/${paperId}/screening`;
 }

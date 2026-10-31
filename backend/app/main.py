@@ -246,6 +246,14 @@ class PaperScreeningUpdateRequest(BaseModel):
     apply_venue_defaults: bool = False
 
 
+class PaperYearUpdateRequest(BaseModel):
+    model_config = {
+        "json_schema_extra": {"examples": [{"year": "2021"}]}
+    }
+
+    year: str = Field(max_length=16, description="Corrected publication year; use an empty string to clear.")
+
+
 class BulkAcceptRequest(BaseModel):
     claim_ids: list[int]
 
@@ -1126,6 +1134,34 @@ def grokbot_get_paper(
     return paper_detail(grokbot_owned_paper(db, user, project_id, paper_id))
 
 
+@app.patch("/api/grokbot/v1/projects/{project_id}/papers/{paper_id}/metadata")
+def grokbot_update_paper_metadata(
+    project_id: int,
+    paper_id: int,
+    body: PaperYearUpdateRequest,
+    request: Request,
+    user: User = Depends(grokbot_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    _grokbot_rate(request, user)
+    paper = grokbot_owned_paper(db, user, project_id, paper_id)
+    before_year = paper.year
+    paper.year = body.year.strip()
+    record_audit(
+        db,
+        user=user,
+        project_id=project_id,
+        entity_type="paper",
+        entity_id=paper.id,
+        action="paper_year_updated",
+        actor="grokbot",
+        before={"year": before_year},
+        after={"year": paper.year},
+    )
+    db.commit()
+    return paper_summary(paper)
+
+
 @app.get("/api/grokbot/v1/projects/{project_id}/audit/progress")
 def grokbot_audit_progress(
     project_id: int,
@@ -1597,6 +1633,32 @@ def get_paper(
         db.commit()
         paper = owned_paper(db, user, project_id, paper_id)
     return paper_detail(paper)
+
+
+@app.patch("/api/projects/{project_id}/papers/{paper_id}/metadata")
+def update_paper_metadata(
+    project_id: int,
+    paper_id: int,
+    body: PaperYearUpdateRequest,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    paper = owned_paper(db, user, project_id, paper_id)
+    before_year = paper.year
+    paper.year = body.year.strip()
+    record_audit(
+        db,
+        user=user,
+        project_id=project_id,
+        entity_type="paper",
+        entity_id=paper.id,
+        action="paper_year_updated",
+        actor="human",
+        before={"year": before_year},
+        after={"year": paper.year},
+    )
+    db.commit()
+    return paper_summary(paper)
 
 
 @app.post("/api/projects/{project_id}/papers/{paper_id}/completeness-review")

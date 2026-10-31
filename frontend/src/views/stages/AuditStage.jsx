@@ -3,6 +3,7 @@ import {Link} from "react-router-dom";
 import {api} from "../../api/client.js";
 import {
   projectPaperApi,
+  projectPaperMetadataApi,
   projectPaperScreeningApi,
   projectPaperScreeningSuggestApi,
   projectRelevanceRescoreApi,
@@ -137,10 +138,37 @@ function ScreeningRow({projectId, paper, options, llmConfigured, onUpdated, onDe
   const complete = paper.claim_count > 0 && paper.audited_count === paper.claim_count;
   const [suggesting, setSuggesting] = useState(false);
   const [reason, setReason] = useState(s.relevance_reason || "");
+  const [year, setYear] = useState(paper.year || "");
+  const [yearError, setYearError] = useState("");
+  const [savingYear, setSavingYear] = useState(false);
 
   useEffect(() => {
     setReason(s.relevance_reason || "");
   }, [s.relevance_reason]);
+
+  useEffect(() => {
+    setYear(paper.year || "");
+  }, [paper.year]);
+
+  async function saveYear() {
+    const value = year.trim();
+    if (value === (paper.year || "")) return;
+    setSavingYear(true);
+    setYearError("");
+    try {
+      const updated = await api(projectPaperMetadataApi(projectId, paper.id), {
+        method: "PATCH",
+        body: JSON.stringify({year: value}),
+      });
+      setYear(updated.year || "");
+      onUpdated(updated);
+    } catch (error) {
+      setYearError(error.message || "Could not update publication year.");
+      setYear(paper.year || "");
+    } finally {
+      setSavingYear(false);
+    }
+  }
 
   async function patchScreening(body) {
     const updated = await api(projectPaperScreeningApi(projectId, paper.id), {
@@ -212,7 +240,27 @@ function ScreeningRow({projectId, paper, options, llmConfigured, onUpdated, onDe
           ) : null}
         </div>
       </td>
-      <td className="screening-year">{paper.year || "—"}</td>
+      <td className="screening-year">
+        <input
+          type="text"
+          className="screening-year-input"
+          value={year}
+          maxLength={16}
+          aria-label={`Publication year for ${paper.title || paper.filename}`}
+          placeholder="Year"
+          disabled={savingYear}
+          onChange={(event) => {
+            setYear(event.target.value);
+            setYearError("");
+          }}
+          onBlur={saveYear}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") event.currentTarget.blur();
+          }}
+        />
+        {savingYear ? <span className="note">Saving…</span> : null}
+        {yearError ? <span className="screening-year-error">{yearError}</span> : null}
+      </td>
       <td>
         <select className="screening-select" value={s.venue || ""} onChange={onVenueChange} aria-label="Venue">
           <option value="">—</option>

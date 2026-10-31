@@ -218,6 +218,10 @@ body{font-family:"Public Sans",-apple-system,BlinkMacSystemFont,"Segoe UI",Robot
 .screening-cat input{margin:0}
 .screening-progress{margin-top:6px}
 .screening-year{white-space:nowrap;font-variant-numeric:tabular-nums;vertical-align:top}
+.screening-year-input{width:5.5rem!important;padding:5px 7px!important;font:inherit;font-size:13px;border:1px solid transparent!important;border-radius:6px;background:transparent!important}
+.screening-year-input:hover,.screening-year-input:focus{border-color:var(--line)!important;background:var(--surface)!important;outline:none}
+.screening-year-input:focus{box-shadow:0 0 0 2px var(--accent-soft)}
+.screening-year-error{display:block;max-width:9rem;margin-top:3px;color:var(--bad);font-size:11px;white-space:normal}
 .screening-actions{white-space:nowrap;vertical-align:top}
 button.small,.button.small{padding:5px 10px;font-size:13px}
 .audit-stage .lead{max-width:62ch}

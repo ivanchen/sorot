@@ -67,6 +67,9 @@ API is limited to the signed-in account that created the key:
   `fields` for full paragraphs + claims. `screening.relevance_history` retains
   prior rubric scores.
 - `GET /api/grokbot/v1/projects/{project_id}/papers/{paper_id}` one full paper.
+- `PATCH /api/grokbot/v1/projects/{project_id}/papers/{paper_id}/metadata`
+  to correct the paper's `year` metadata. This only changes the year and records
+  the edit in the project audit trail; it does not change screening decisions.
 - `GET /api/grokbot/v1/projects/{project_id}/audit/progress` audit and relevance
   rescore progress.
 - `POST /api/grokbot/v1/projects/{project_id}/papers` upload a candidate PDF
@@ -98,6 +101,10 @@ export AUTH_HEADER="Authorization: Bearer ${GROKBOT_API_KEY}"
 
 curl -H "$AUTH_HEADER" \
   "$SOROT_URL/api/grokbot/v1/projects/1/papers?fields=summary"
+
+curl -X PATCH -H "$AUTH_HEADER" -H "Content-Type: application/json" \
+  "$SOROT_URL/api/grokbot/v1/projects/1/papers/2/metadata" \
+  -d '{"year":"2021"}'
 
 curl -X PATCH -H "$AUTH_HEADER" -H "Content-Type: application/json" \
   "$SOROT_URL/api/grokbot/v1/projects/1/papers/2/claims/3/ai-review" \
