@@ -1,3 +1,4 @@
+import {useState} from "react";
 import {Link} from "react-router-dom";
 import BrandMark from "../components/BrandMark.jsx";
 
@@ -21,6 +22,18 @@ export default function ProjectShell({
   mainLayout = "default",
   children,
 }) {
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(
+    () => window.localStorage.getItem("sorot-stage-sidebar-collapsed") === "true",
+  );
+
+  function toggleSidebar() {
+    setSidebarCollapsed((collapsed) => {
+      const next = !collapsed;
+      window.localStorage.setItem("sorot-stage-sidebar-collapsed", String(next));
+      return next;
+    });
+  }
+
   return (
     <div className="app rb-app">
       <header className="app-header rb-top">
@@ -48,7 +61,20 @@ export default function ProjectShell({
         </div>
       </header>
       <div className="app-body rb-body">
-        <nav className="rail" aria-label="Research stages">
+        <nav className={`rail ${sidebarCollapsed ? "is-collapsed" : ""}`} aria-label="Research stages">
+          <div className="rail-head">
+            <span className="rail-title">Research path</span>
+            <button
+              type="button"
+              className="sidebar-toggle"
+              onClick={toggleSidebar}
+              aria-label={sidebarCollapsed ? "Expand research navigation" : "Collapse research navigation"}
+              aria-expanded={!sidebarCollapsed}
+              title={sidebarCollapsed ? "Expand navigation" : "Collapse navigation"}
+            >
+              <span aria-hidden="true">{sidebarCollapsed ? "›" : "‹"}</span>
+            </button>
+          </div>
           <div className="rail-in">
             {PROJECT_STAGES.map((item, index) => {
               const done = stageStatus?.[item.id]?.done;
@@ -60,6 +86,8 @@ export default function ProjectShell({
                   type="button"
                   className={`st ${cur ? "cur" : ""}`}
                   onClick={() => onStage(item.id)}
+                  title={sidebarCollapsed ? `${item.label}${status ? ` · ${status}` : ""}` : undefined}
+                  aria-current={cur ? "step" : undefined}
                 >
                   <span className={`node ${item.gate ? "gate" : ""} ${done ? "done" : ""}`}>{index + 1}</span>
                   <span className="stx">
