@@ -617,23 +617,22 @@ def test_grokbot_upload_sample_pdf_returns_relevance_rubric_v2(client, monkeypat
         replace(auth.settings, grokbot_api_key="test-grokbot-key", grokbot_username="alice"),
     )
 
-    def fake_screening(paragraphs, project_description, **kwargs):
-        return ScreeningSuggestion(
-            venue="ieee_tvcg",
-            venue_trusted="yes",
-            peer_reviewed="yes",
-            categories=["technique"],
-            relevance=2,
-            relevance_reason="Supports encoding and task design for ranking displays.",
-            relevance_basis="encoding",
+    def fake_suggest(paragraphs, project_description, existing=None, **kwargs):
+        # Exercises screening_from_ai(existing=None) — the production upload path.
+        return screening_extract.screening_from_ai(
+            ScreeningSuggestion(
+                venue="ieee_tvcg",
+                venue_trusted="yes",
+                peer_reviewed="yes",
+                categories=["technique"],
+                relevance=2,
+                relevance_reason="Supports encoding and task design for ranking displays.",
+                relevance_basis="encoding",
+            ),
+            existing,
         )
 
-    monkeypatch.setattr(screening_extract, "run_screening_suggestion", fake_screening)
-    monkeypatch.setattr(
-        "app.main.screening_extract.suggest_screening_or_blank",
-        screening_extract.suggest_screening_or_blank,
-    )
-    monkeypatch.setattr(screening_extract, "credentials_configured", lambda: True)
+    monkeypatch.setattr("app.main.screening_extract.suggest_screening_or_blank", fake_suggest)
 
     login(client, "alice")
     project = create_project(client, "Upload rubric project")

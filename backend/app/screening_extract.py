@@ -1,6 +1,7 @@
 """DeepSeek suggests venue, trust flags, categories, and relevance from paper text."""
 
 import json
+import logging
 from datetime import datetime, timezone
 from typing import Literal
 
@@ -27,6 +28,7 @@ from app.screening import (
 
 import openai
 
+logger = logging.getLogger(__name__)
 MAX_ATTEMPTS = 2
 REQUEST_TIMEOUT_SECONDS = 120
 MAX_PAPER_CHARS = 14_000
@@ -221,4 +223,5 @@ def suggest_screening_or_blank(
         return screening_from_ai(suggestion, existing)
     except Exception:
         # Keep uploads usable if screening AI fails (validation, network, mapping bugs).
+        logger.exception("Screening suggestion failed; saving paper with blank screening")
         return normalize_screening(existing)
