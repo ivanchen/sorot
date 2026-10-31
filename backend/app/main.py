@@ -424,19 +424,22 @@ class RankingItem(BaseModel):
     review_rank: int | None = None
     closeness_pct: int | None = None
     closeness_rationale: str | None = None
+    bib_selected: bool | None = None
 
 
 class RankingsUpdateBody(BaseModel):
     items: list[RankingItem]
 
 
-class BibliographySelectionItem(BaseModel):
+class GrokbotRankingItem(BaseModel):
     paper_id: int
-    selected: bool
+    review_rank: int | None = None
+    closeness_pct: int | None = None
+    closeness_rationale: str | None = None
 
 
-class BibliographySelectionBody(BaseModel):
-    items: list[BibliographySelectionItem] = Field(min_length=1, max_length=500)
+class GrokbotRankingsUpdateBody(BaseModel):
+    items: list[GrokbotRankingItem]
 
 
 class GrokbotClaimSuggestionItem(BaseModel):
@@ -733,7 +736,12 @@ def record_audit(
     )
 
 
-def _apply_rankings(db: Session, user: User, project_id: int, body: RankingsUpdateBody) -> dict:
+def _apply_rankings(
+    db: Session,
+    user: User,
+    project_id: int,
+    body: RankingsUpdateBody | GrokbotRankingsUpdateBody,
+) -> dict:
     owned_project(db, user, project_id)
     updated = []
     for item in body.items:
@@ -750,6 +758,21 @@ def _apply_rankings(db: Session, user: User, project_id: int, body: RankingsUpda
             paper.closeness_rationale = item.closeness_rationale[:4000]
         elif paper.closeness_rationale is None:
             paper.closeness_rationale = so_what_text(paper)[:4000] or None
+        bib_selected = getattr(item, "bib_selected", None)
+        if bib_selected is not None and paper.bib_selected != bib_selected:
+            before = {"bib_selected": paper.bib_selected}
+            paper.bib_selected = bib_selected
+            record_audit(
+                db,
+                user=user,
+                project_id=project_id,
+                entity_type="paper",
+                entity_id=paper.id,
+                action="bibliography_selection_updated",
+                actor="human",
+                before=before,
+                after={"bib_selected": paper.bib_selected},
+            )
         updated.append(paper_summary(paper))
     db.commit()
     return {"papers": updated}
@@ -1487,7 +1510,7 @@ def grokbot_bulk_screening_undo(
 @app.put("/api/grokbot/v1/projects/{project_id}/rankings")
 def grokbot_put_rankings(
     project_id: int,
-    body: RankingsUpdateBody,
+    body: GrokbotRankingsUpdateBody,
     request: Request,
     user: User = Depends(grokbot_user),
     db: Session = Depends(get_db),
@@ -2333,54 +2356,6 @@ def put_project_rankings(
     db: Session = Depends(get_db),
 ) -> dict:
     return _apply_rankings(db, user, project_id, body)
-
-
-@app.put("/api/projects/{project_id}/bibliography-selection")
-def update_bibliography_selection(
-    project_id: int,
-    body: BibliographySelectionBody,
-    user: User = Depends(current_user),
-    db: Session = Depends(get_db),
-) -> dict:
-    owned_project(db, user, project_id)
-    paper_ids = [item.paper_id for item in body.items]
-    if len(set(paper_ids)) != len(paper_ids):
-        raise HTTPException(status_code=422, detail="Each paper_id may appear only once")
-
-    papers = {
-        paper.id: paper
-        for paper in db.scalars(
-            select(Paper).where(Paper.project_id == project_id, Paper.user_id == user.id)
-        )
-    }
-    if any(paper_id not in papers for paper_id in paper_ids):
-        raise HTTPException(status_code=404, detail="Paper not found in this project")
-
-    changed = 0
-    for item in body.items:
-        paper = papers[item.paper_id]
-        if paper.bib_selected == item.selected:
-            continue
-        before = {"bib_selected": paper.bib_selected}
-        paper.bib_selected = item.selected
-        record_audit(
-            db,
-            user=user,
-            project_id=project_id,
-            entity_type="paper",
-            entity_id=paper.id,
-            action="bibliography_selection_updated",
-            actor="human",
-            before=before,
-            after={"bib_selected": paper.bib_selected},
-        )
-        changed += 1
-    db.commit()
-    return {
-        "updated_count": changed,
-        "selected_count": sum(1 for paper in papers.values() if paper.bib_selected),
-        "papers": [paper_summary(paper) for paper in papers.values()],
-    }
 
 
 # ---------- project audit queue & bulk accept ----------

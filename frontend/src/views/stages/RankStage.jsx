@@ -74,6 +74,7 @@ export default function RankStage({projectId, papers, onPapersChange}) {
             review_rank: paper.review_rank ?? "",
             closeness_pct: paper.closeness_pct ?? "",
             closeness_rationale: soWhatHint(paper),
+            bib_selected: paper.bib_selected !== false,
           };
         }
       }
@@ -149,6 +150,7 @@ export default function RankStage({projectId, papers, onPapersChange}) {
           review_rank: Number.isFinite(rank) ? rank : null,
           closeness_pct: Number.isFinite(pct) ? pct : null,
           closeness_rationale: (d.closeness_rationale || "").trim() || null,
+          bib_selected: d.bib_selected ?? paper.bib_selected !== false,
         };
       });
       for (const item of items) {
@@ -160,7 +162,7 @@ export default function RankStage({projectId, papers, onPapersChange}) {
         method: "PUT",
         body: JSON.stringify({items}),
       });
-      setSavedHint("Rankings saved. Literature review export will follow this order.");
+      setSavedHint("Rankings and bibliography selection saved.");
       await onPapersChange?.();
     } catch (err) {
       setError(err.message || "Could not save rankings");
@@ -174,10 +176,9 @@ export default function RankStage({projectId, papers, onPapersChange}) {
     return d && d.review_rank !== "" && d.closeness_pct !== "";
   }).length;
 
-  const selectedCount = active.filter((p) => {
-    const d = p.screening?.decision;
-    return d === "core" || d === "backup";
-  }).length;
+  const bibliographyCount = active.filter(
+    (paper) => drafts[paper.id]?.bib_selected ?? paper.bib_selected !== false,
+  ).length;
   const auditedCount = active.filter(isAudited).length;
   const auditIncomplete = active.filter((p) => !isAudited(p));
   const undecidedCount = active.filter((p) => !(p.screening?.decision || "")).length;
@@ -200,13 +201,13 @@ export default function RankStage({projectId, papers, onPapersChange}) {
         <>
           <p className="note">
             {rankedCount} of {active.length} have both rank and usefulness %.{" "}
-            {selectedCount} selected (Core/Backup)
+            {bibliographyCount} selected for Bibliography
             {undecidedCount ? ` · ${undecidedCount} with no decision yet` : ""}.{" "}
             {auditedCount} of {active.length} fully audited
             {auditIncomplete.length
               ? ` · ${auditIncomplete.length} still need audit`
               : " · all audits done"}
-            . Save before opening Literature review. Click a paper title to open its audit.
+            . Choose papers for Bibliography in the dropdown, then save. Click a paper title to open its audit.
           </p>
           {auditIncomplete.length ? (
             <div className="alert warn">
@@ -233,6 +234,7 @@ export default function RankStage({projectId, papers, onPapersChange}) {
                 <col className="rank-col-rank" />
                 <col className="rank-col-paper" />
                 <col className="rank-col-status" />
+                <col className="rank-col-bibliography" />
                 <col className="rank-col-pct" />
                 <col className="rank-col-rationale" />
               </colgroup>
@@ -259,6 +261,7 @@ export default function RankStage({projectId, papers, onPapersChange}) {
                     sortDir={sortDir}
                     onSort={onSort}
                   />
+                  <th scope="col">Bibliography</th>
                   <SortableTh
                     columnKey="closeness"
                     label="Usefulness %"
@@ -275,6 +278,7 @@ export default function RankStage({projectId, papers, onPapersChange}) {
                     review_rank: "",
                     closeness_pct: "",
                     closeness_rationale: "",
+                    bib_selected: paper.bib_selected !== false,
                   };
                   const title = paper.title || paper.filename;
                   const status = paperStatus(paper);
@@ -318,6 +322,19 @@ export default function RankStage({projectId, papers, onPapersChange}) {
                         {status.aiPending ? (
                           <span className="badge b-warn">{status.aiPending} AI pending</span>
                         ) : null}
+                      </td>
+                      <td className="rank-cell-bibliography">
+                        <select
+                          className="screening-select"
+                          value={d.bib_selected ? "include" : "exclude"}
+                          aria-label={`Include ${title} in bibliography`}
+                          onChange={(event) =>
+                            updateDraft(paper.id, {bib_selected: event.target.value === "include"})
+                          }
+                        >
+                          <option value="include">Include</option>
+                          <option value="exclude">Exclude</option>
+                        </select>
                       </td>
                       <td className="rank-cell-pct">
                         <input

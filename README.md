@@ -80,12 +80,11 @@ API is limited to the signed-in account that created the key:
 - Screening suggestions (stored as `screening.ai_suggestion`, not `decision`):
   `PUT`/`DELETE .../papers/{paper_id}/screening-suggestion`,
   `POST .../screening-suggestion/bulk`, `POST .../screening-suggestion/bulk/undo`.
-- Rankings for Literature review order:
-  `PUT .../rankings` with `review_rank`, `closeness_pct`, `closeness_rationale`.
-- Bibliography selection: the signed-in user chooses papers after Rank. Selection
-  controls the Literature review preview and Markdown/CSV exports.
-  `PUT /api/projects/{project_id}/bibliography-selection` accepts
-  `{"items":[{"paper_id":2,"selected":true}]}`.
+- Rankings for Literature review order and bibliography selection:
+  `PUT .../rankings` with `review_rank`, `closeness_pct`, `closeness_rationale`,
+  and (for signed-in users) `bib_selected`.
+  The Grokbot rankings endpoint does not accept or modify `bib_selected`.
+  Selection controls the Literature review preview and Markdown/CSV exports.
   `GET /api/projects/{project_id}/bibliography.bib` downloads selected papers as
   BibTeX `@misc` entries with author, title, and year.
 - Completeness checklist (defaults; optional override in project settings):
@@ -143,9 +142,10 @@ curl -H "$AUTH_HEADER" \
   "$SOROT_URL/api/grokbot/v1/projects/1/audit/progress"
 ```
 
-The **Bibliography** step follows **Rank**. Papers are selected by default; change
-the selection there before moving to **Literature review**. Markdown, CSV, and
-BibTeX exports include only selected, non-discarded papers.
+Select papers for the bibliography from the **Bibliography** dropdown in each
+**Rank** row, then save rankings. The **Bibliography** step follows **Rank** and
+summarizes the selection with a BibTeX download. Markdown, CSV, and BibTeX
+exports include only selected, non-discarded papers.
 
 For a suggestion response's `batch_id`, the undo endpoints are
 `POST /api/grokbot/v1/projects/{project_id}/claims/ai-review/bulk/undo`,

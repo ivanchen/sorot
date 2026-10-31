@@ -1024,13 +1024,13 @@ def test_audit_and_export_only_correct_claims(client, monkeypatch):
     assert rows[0]["Method"] == ""
 
 
-def test_bibliography_selection_controls_review_and_bib_exports(client, session_factory, monkeypatch):
+def test_rank_bibliography_selection_controls_review_and_bib_exports(client, session_factory, monkeypatch):
     monkeypatch.setattr(extract, "run_extraction", fake_run_extraction)
     login(client)
     project = create_project(client)
     paper = upload(client, project["id"]).json()
     sample_paper = client.post(f"/api/projects/{project['id']}/papers/sample").json()
-    selection_url = f"/api/projects/{project['id']}/bibliography-selection"
+    rankings_url = f"/api/projects/{project['id']}/rankings"
 
     assert paper["bib_selected"] is True
     assert sample_paper["bib_selected"] is True
@@ -1042,11 +1042,11 @@ def test_bibliography_selection_controls_review_and_bib_exports(client, session_
     assert "Sample: A Stacked-Bar Technique" in initial_bib.text
 
     rejected_batch = client.put(
-        selection_url,
+        rankings_url,
         json={
             "items": [
-                {"paper_id": paper["id"], "selected": False},
-                {"paper_id": 999999, "selected": False},
+                {"paper_id": paper["id"], "bib_selected": False},
+                {"paper_id": 999999, "bib_selected": False},
             ]
         },
     )
@@ -1054,12 +1054,11 @@ def test_bibliography_selection_controls_review_and_bib_exports(client, session_
     assert client.get(f"/api/projects/{project['id']}/papers").json()[0]["bib_selected"] is True
 
     saved = client.put(
-        selection_url,
-        json={"items": [{"paper_id": sample_paper["id"], "selected": False}]},
+        rankings_url,
+        json={"items": [{"paper_id": sample_paper["id"], "bib_selected": False}]},
     )
     assert saved.status_code == 200
-    assert saved.json()["updated_count"] == 1
-    assert saved.json()["selected_count"] == 1
+    assert saved.json()["papers"][0]["bib_selected"] is False
 
     bibliography = client.get(f"/api/projects/{project['id']}/bibliography.bib").text
     assert "Fake Paper" in bibliography
@@ -1067,6 +1066,9 @@ def test_bibliography_selection_controls_review_and_bib_exports(client, session_
     preview = client.get(f"/api/projects/{project['id']}/review-preview").text
     assert "Fake Paper - Ada Lovelace (2025)" in preview
     assert "Sample: A Stacked-Bar Technique" not in preview
+    rewritten = client.post(f"/api/projects/{project['id']}/review/rewrite-from-audit").text
+    assert "Fake Paper - Ada Lovelace (2025)" in rewritten
+    assert "Sample: A Stacked-Bar Technique" not in rewritten
     rows = list(csv.DictReader(io.StringIO(client.get(f"/api/projects/{project['id']}/review.csv").text)))
     assert [row["title"] for row in rows] == ["Fake Paper"]
 
@@ -1090,6 +1092,14 @@ def test_grokbot_and_human_can_update_paper_year(client, session_factory, monkey
     paper = upload(client, project["id"]).json()
     base = f"/api/projects/{project['id']}/papers/{paper['id']}"
     grokbot_headers = {"Authorization": "Bearer test-grokbot-key"}
+
+    grokbot_ranking = client.put(
+        f"/api/grokbot/v1/projects/{project['id']}/rankings",
+        headers=grokbot_headers,
+        json={"items": [{"paper_id": paper["id"], "bib_selected": False}]},
+    )
+    assert grokbot_ranking.status_code == 200
+    assert client.get(base).json()["bib_selected"] is True
 
     grokbot_update = client.patch(
         f"/api/grokbot/v1/projects/{project['id']}/papers/{paper['id']}/metadata",

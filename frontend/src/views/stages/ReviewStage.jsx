@@ -51,7 +51,7 @@ export default function ReviewStage({projectId, project, papers}) {
       <header className="sh">
         <h2>Literature review</h2>
         <p className="lead">
-          Preview uses papers selected in <b>Bibliography</b> and saved column answers when available; otherwise notes marked <b>Correct</b>. It does
+          Preview uses papers selected in <b>Rank</b> and saved column answers when available; otherwise notes marked <b>Correct</b>. It does
           not update by itself. Use <b>Rewrite from audit</b> to replace saved text with current Correct notes.
         </p>
       </header>
@@ -70,7 +70,7 @@ export default function ReviewStage({projectId, project, papers}) {
       {activePapers.length === 0 ? (
         <div className="empty">
           <b>No papers selected</b>
-          <Link to={`/projects/${projectId}/bibliography`}>Choose papers in Bibliography</Link> before building your literature review.
+          <Link to={`/projects/${projectId}/rank`}>Choose papers in Rank</Link> before building your literature review.
         </div>
       ) : (
         <>
