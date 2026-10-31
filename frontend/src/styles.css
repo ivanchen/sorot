@@ -116,6 +116,10 @@ ul.review-columns li{margin-bottom:4px}
 button.evidence-quote-btn{display:block;width:100%;text-align:left;background:var(--bg);border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:6px;cursor:pointer;padding:8px 10px;margin:0;font:inherit}
 button.evidence-quote-btn:hover{border-color:var(--accent);background:var(--accent-soft)}
 .audit-claim-filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 12px}
+.paper-screening-panel{margin:0 0 12px;padding:10px 14px}
+.paper-screening-panel summary{cursor:pointer;font-weight:600;color:var(--text)}
+.paper-screening-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px 12px}
+.paper-screening-grid label.note{display:flex;flex-direction:column;gap:6px}
 .alert{border-radius:8px;padding:8px 10px;font-size:13px;margin-top:6px}
 .alert.bad{background:var(--bad-soft);color:var(--bad)}
 .alert.ok{background:var(--ok-soft);color:var(--ok)}

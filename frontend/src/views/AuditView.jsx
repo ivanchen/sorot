@@ -2,6 +2,7 @@ import {useCallback, useEffect, useMemo, useState} from "react";
 import {api} from "../api/client.js";
 import ClaimCard from "../components/ClaimCard.jsx";
 import ColumnNotesPanel from "../components/ColumnNotesPanel.jsx";
+import PaperScreeningPanel from "../components/PaperScreeningPanel.jsx";
 import PaperViewer from "../components/PaperViewer.jsx";
 import {
   autoColumnSummary,
@@ -425,6 +426,18 @@ export default function AuditView({projectId, paperId, onBackToLibrary, onFinish
           </button>
         </div>
       </div>
+
+      <PaperScreeningPanel
+        projectId={projectId}
+        paper={paper}
+        llmConfigured={llmConfigured}
+        onPaperUpdate={async (updated) => {
+          // Screening endpoints return paper_summary (no claims). Reload detail,
+          // and keep So what draft in sync if only screening changed.
+          onPaperMeta?.(updated);
+          await loadPaper({resetSelection: false});
+        }}
+      />
 
       <details className="audit-tips">
         <summary>{tab === "audit" ? "How to audit" : "About column notes"}</summary>
