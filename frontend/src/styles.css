@@ -181,6 +181,11 @@ pre{white-space:pre-wrap;background:var(--bg);border:1px solid var(--line);borde
 .queue-item.active{background:var(--accent-soft)}
 .queue-item-text{display:block;font-size:13px;margin-top:2px;color:var(--text)}
 .queue-detail{cursor:default}
+.review-thread{display:grid;gap:8px;margin-top:10px;padding:12px;border:1px solid var(--line);border-left:3px solid var(--inf);border-radius:8px;background:var(--surface)}
+.review-thread-header{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.review-thread-header>div{display:grid;gap:2px}
+.review-thread-header>div span{font-size:12px;color:var(--muted)}
+.review-thread-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:4px}
 .bulk-preview-list{margin:8px 0 0;padding-left:1.2em;max-height:240px;overflow:auto;font-size:13px}
 .bulk-preview-list li{margin-bottom:8px}
 kbd{font:12px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:1px 5px;background:var(--surface)}

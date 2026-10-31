@@ -49,7 +49,7 @@ function ProgressPanel({progress}) {
         </div>
         <div>
           <b style={{color: "var(--ok)"}}>{progress.human_correct_count}</b>
-          Human correct
+          Reviewer-marked correct
         </div>
         <div>
           <b style={{color: "var(--inf)"}}>{progress.bulk_accepted_count}</b>
@@ -61,15 +61,15 @@ function ProgressPanel({progress}) {
         </div>
         <div>
           <b style={{color: "var(--warn, #b45309)"}}>{progress.ai_pending_review_count || 0}</b>
-          AI pending review
+          Open AI cross-checks
         </div>
         <div>
           <b>{progress.ai_accepted_count || 0}</b>
-          AI accepted
+          Recommendations accepted
         </div>
         <div>
           <b>{progress.ai_rejected_count || 0}</b>
-          AI rejected
+          Recommendations rejected
         </div>
       </div>
       <div className="progress" style={{marginTop: 8}}>
@@ -422,11 +422,11 @@ export default function BulkAuditView({projectId, onPapersChange}) {
               Propose low-risk accept…
             </button>
             <button type="button" disabled={busy} onClick={loadAiReviewPreview}>
-              Preview high-confidence AI accepts…
+              Review high-confidence recommendations…
             </button>
             {aiBulkBatch ? (
               <button type="button" disabled={busy} onClick={undoAiReviewBulkAccept}>
-                Undo AI batch
+                Undo accepted recommendations
               </button>
             ) : null}
             <button
@@ -450,7 +450,7 @@ export default function BulkAuditView({projectId, onPapersChange}) {
             className={filter === "ai_pending" ? "primary" : ""}
             onClick={() => setFilter("ai_pending")}
           >
-            AI pending review (
+            Open review threads (
             {queue.filter((i) => i.ai_review?.status === "pending" || i.verdict_source === "grokbot" || i.origin === "grokbot_suggestion").length})
           </button>
           <button
@@ -470,7 +470,7 @@ export default function BulkAuditView({projectId, onPapersChange}) {
             </select>
           </label>
           <label className="row note" style={{gap: 4}}>
-            AI verdict
+            Cross-check result
             <select value={verdictFilter} onChange={(event) => setVerdictFilter(event.target.value)}>
               <option value="all">All</option>
               <option value="incorrect">Incorrect</option>
@@ -487,10 +487,10 @@ export default function BulkAuditView({projectId, onPapersChange}) {
 
         {aiReviewPreview ? (
           <div className="card" style={{marginTop: 12, background: "var(--bg)"}}>
-            <h3 style={{marginTop: 0}}>Preview AI-review bulk accept</h3>
+            <h3 style={{marginTop: 0}}>Review recommendations</h3>
             <p className="note">
-              Accept only pending, high-confidence reviews with exact evidence and all claim numbers present.
-              Final verdicts become <code>grokbot_accepted</code>; this action is reversible.
+              Review the high-confidence recommendations with exact evidence and all claim numbers present.
+              Accepting them records your decision as Correct; this action is reversible.
             </p>
             <p>{aiReviewPreview.count} eligible review(s)</p>
             {aiReviewPreview.claims.map((claim) => (
@@ -498,7 +498,7 @@ export default function BulkAuditView({projectId, onPapersChange}) {
             ))}
             <div className="row">
               <button type="button" className="primary" disabled={busy || !aiReviewPreview.count} onClick={confirmAiReviewBulkAccept}>
-                Accept {aiReviewPreview.count}
+                Accept {aiReviewPreview.count} recommendations
               </button>
               <button type="button" disabled={busy} onClick={() => setAiReviewPreview(null)}>Cancel</button>
             </div>
@@ -553,7 +553,7 @@ export default function BulkAuditView({projectId, onPapersChange}) {
 
         {!filteredQueue.length ? (
           <p className="note" style={{marginBottom: 0}}>
-            Queue empty for this filter — every note has a human verdict (or you have no papers yet).
+            Queue empty for this filter — all matching notes are reviewed (or there are no papers yet).
           </p>
         ) : (
           <div className="queue-layout">
@@ -570,7 +570,7 @@ export default function BulkAuditView({projectId, onPapersChange}) {
                   <span className="note">
                     {item.paper_title} · {item.column}
                     {item.ai_review?.status === "pending" || item.verdict_source === "grokbot" || item.origin === "grokbot_suggestion"
-                      ? " · AI pending"
+                      ? " · Open review thread"
                       : ""}
                     {item.risk_score ? ` · risk ${item.risk_score}` : ""}
                   </span>
@@ -585,7 +585,7 @@ export default function BulkAuditView({projectId, onPapersChange}) {
                     <span className="badge b-inf">{current.column}</span>
                     <span className="badge b-muted">{current.kind}</span>
                     {currentIsNewSuggestion ? (
-                      <span className="badge b-warn">AI-suggested · needs review</span>
+                      <span className="badge b-warn">AI revision · needs review</span>
                     ) : null}
                     {currentIsAiAudit ? (
                       <span className="badge b-warn">
@@ -593,7 +593,7 @@ export default function BulkAuditView({projectId, onPapersChange}) {
                       </span>
                     ) : null}
                     {current.verdict_source === "grokbot_accepted" ? (
-                      <span className="badge b-ok">Ivan accepted Grokbot</span>
+                      <span className="badge b-ok">Accepted by reviewer</span>
                     ) : current.verdict_source === "human" ? (
                       <span className="badge b-ok">Human verdict</span>
                     ) : null}
@@ -613,96 +613,110 @@ export default function BulkAuditView({projectId, onPapersChange}) {
                 </p>
                 <p dangerouslySetInnerHTML={{__html: highlightNumbers(current.text)}} />
                 {current.quote ? <div className="quote">“{current.quote}”</div> : null}
-                {current.ai_review?.note ? (
-                  <div className="alert inf">AI cross-check note: {current.ai_review.note}</div>
-                ) : null}
-                {current.ai_review?.confidence_reason ? (
-                  <p className="note">{current.ai_review.confidence_reason}</p>
-                ) : null}
-                {current.ai_review?.signals ? (
-                  <p className="note">
-                    Signals: quote exact {String(current.ai_review.signals.quote_exact)} · numbers found {String(current.ai_review.signals.numbers_found)} · hedge missing {String(current.ai_review.signals.hedge_missing)}
-                  </p>
-                ) : null}
-                {current.ai_review?.suggested_fix ? (
-                  <div className="alert warn">
-                    <b>Suggested fix</b>
-                    <div><del>{current.text}</del></div>
-                    <div><ins>{current.ai_review.suggested_fix}</ins></div>
-                  </div>
-                ) : null}
-                {current.ai_suggestion?.note ? (
-                  <div className="alert inf">AI note: {current.ai_suggestion.note}</div>
-                ) : null}
-                {current.ai_suggestion?.reason ? (
-                  <div className="alert inf">
-                    {current.ai_suggestion.checklist_item
-                      ? `${current.ai_suggestion.checklist_item}: `
-                      : ""}
-                    {current.ai_suggestion.reason}
-                  </div>
-                ) : null}
-                {current.ai_suggestion?.suggested_text ? (
-                  <div className="alert warn">
-                    Suggested text: {current.ai_suggestion.suggested_text}
-                  </div>
-                ) : null}
-                {(current.ai_review?.evidence || current.ai_suggestion?.evidence)?.length
-                  ? (current.ai_review?.evidence || current.ai_suggestion.evidence).map((ev, i) => (
-                      <div key={i} className="quote">
-                        Evidence p.{ev.page}: “{ev.quote}”
+                {currentIsAiAudit || currentIsNewSuggestion ? (
+                  <section className="review-thread" aria-label="Review thread">
+                    <header className="review-thread-header">
+                      <div>
+                        <strong>Review thread</strong>
+                        <span>{currentIsAiAudit ? "AI cross-check" : "AI revision suggestion"}</span>
                       </div>
-                    ))
-                  : null}
+                      <span className="badge b-warn">Open · needs your decision</span>
+                    </header>
+                    {current.ai_review?.note ? (
+                      <div className="alert inf">{current.ai_review.note}</div>
+                    ) : null}
+                    {current.ai_review?.confidence_reason ? (
+                      <p className="note">{current.ai_review.confidence_reason}</p>
+                    ) : null}
+                    {current.ai_review?.signals ? (
+                      <p className="note">
+                        Checks: quote exact {String(current.ai_review.signals.quote_exact)} · numbers present {String(current.ai_review.signals.numbers_found)} · hedge missing {String(current.ai_review.signals.hedge_missing)}
+                      </p>
+                    ) : null}
+                    {current.ai_review?.suggested_fix ? (
+                      <div className="alert warn">
+                        <b>Proposed revision</b>
+                        <div><del>{current.text}</del></div>
+                        <div><ins>{current.ai_review.suggested_fix}</ins></div>
+                      </div>
+                    ) : null}
+                    {current.ai_suggestion?.note ? (
+                      <div className="alert inf">{current.ai_suggestion.note}</div>
+                    ) : null}
+                    {current.ai_suggestion?.reason ? (
+                      <div className="alert inf">
+                        {current.ai_suggestion.checklist_item
+                          ? `${current.ai_suggestion.checklist_item}: `
+                          : ""}
+                        {current.ai_suggestion.reason}
+                      </div>
+                    ) : null}
+                    {current.ai_suggestion?.suggested_text ? (
+                      <div className="alert warn">
+                        Proposed note: {current.ai_suggestion.suggested_text}
+                      </div>
+                    ) : null}
+                    {(current.ai_review?.evidence || current.ai_suggestion?.evidence)?.length
+                      ? (current.ai_review?.evidence || current.ai_suggestion.evidence).map((ev, i) => (
+                          <div key={i} className="quote">
+                            Evidence p.{ev.page}: “{ev.quote}”
+                          </div>
+                        ))
+                      : null}
+                    <div className="review-thread-actions">
+                      {currentIsNewSuggestion ? (
+                        <>
+                          <button type="button" className="primary" disabled={busy} onClick={() => acceptAi(false)}>
+                            Accept revision
+                          </button>
+                          <button type="button" className="danger" disabled={busy} onClick={rejectAi}>
+                            Reject revision
+                          </button>
+                          <Link className="link button" to={`/projects/${projectId}/papers/${current.paper_id}/audit`}>
+                            Edit on paper
+                          </Link>
+                        </>
+                      ) : (
+                        <>
+                          <button type="button" className="primary" disabled={busy} onClick={() => acceptAi(false)}>
+                            Accept recommendation
+                          </button>
+                          {current.ai_suggestion?.suggested_text ? (
+                            <button type="button" disabled={busy} onClick={() => acceptAi(true)}>
+                              Accept and apply revision
+                            </button>
+                          ) : null}
+                          <button type="button" className="danger" disabled={busy} onClick={rejectAi}>
+                            Reject recommendation
+                          </button>
+                          <button type="button" disabled={busy} onClick={() => setEditingAiReview((value) => !value)}>
+                            Edit note
+                          </button>
+                          {editingAiReview ? (
+                            <div className="stack" style={{width: "100%"}}>
+                              <textarea
+                                aria-label="Edited AI review claim"
+                                rows={3}
+                                value={reviewEditText}
+                                onChange={(event) => setReviewEditText(event.target.value)}
+                              />
+                              <button type="button" className="primary" disabled={busy || !reviewEditText.trim()} onClick={saveAiReviewEdit}>
+                                Save revision
+                              </button>
+                            </div>
+                          ) : null}
+                        </>
+                      )}
+                    </div>
+                  </section>
+                ) : null}
                 {current.rationale ? <div className="alert inf">{current.rationale}</div> : null}
                 {current.number_warnings?.length ? (
                   <div className="alert warn">
                     Numbers {current.number_warnings.join(", ")} missing from quote.
                   </div>
                 ) : null}
-                {currentIsNewSuggestion ? (
-                  <div className="row" style={{marginTop: 8, gap: 8, flexWrap: "wrap"}}>
-                    <button type="button" className="primary" disabled={busy} onClick={() => acceptAi(false)}>
-                      Accept suggestion
-                    </button>
-                    <button type="button" className="danger" disabled={busy} onClick={rejectAi}>
-                      Reject
-                    </button>
-                    <Link className="link button" to={`/projects/${projectId}/papers/${current.paper_id}/audit`}>
-                      Edit on paper
-                    </Link>
-                  </div>
-                ) : currentIsAiAudit ? (
-                  <div className="row" style={{marginTop: 8, gap: 8, flexWrap: "wrap"}}>
-                    <button type="button" className="primary" disabled={busy} onClick={() => acceptAi(false)}>
-                      Accept AI verdict
-                    </button>
-                    {current.ai_suggestion?.suggested_text ? (
-                      <button type="button" disabled={busy} onClick={() => acceptAi(true)}>
-                        Accept + apply suggested text
-                      </button>
-                    ) : null}
-                    <button type="button" className="danger" disabled={busy} onClick={rejectAi}>
-                      Reject
-                    </button>
-                    <button type="button" disabled={busy} onClick={() => setEditingAiReview((value) => !value)}>
-                      Edit
-                    </button>
-                    {editingAiReview ? (
-                      <div className="stack" style={{width: "100%"}}>
-                        <textarea
-                          aria-label="Edited AI review claim"
-                          rows={3}
-                          value={reviewEditText}
-                          onChange={(event) => setReviewEditText(event.target.value)}
-                        />
-                        <button type="button" className="primary" disabled={busy || !reviewEditText.trim()} onClick={saveAiReviewEdit}>
-                          Save edit
-                        </button>
-                      </div>
-                    ) : null}
-                  </div>
-                ) : (
+                {!currentIsNewSuggestion && !currentIsAiAudit ? (
                   <div className="verdicts">
                     {Object.entries(VERDICT_LABELS).map(([value, label]) => (
                       <button
@@ -716,7 +730,7 @@ export default function BulkAuditView({projectId, onPapersChange}) {
                       </button>
                     ))}
                   </div>
-                )}
+                ) : null}
                 <p className="note" style={{marginBottom: 0}}>
                   {safeIndex + 1} of {filteredQueue.length}
                 </p>

@@ -31,12 +31,12 @@ export default function ClaimCard({
     claim.origin === "gap_review" ? (
       <span className="badge b-inf">Suggested add-on</span>
     ) : claim.origin === "column_refresh" ? (
-      <span className="badge b-inf">New AI suggestion</span>
+      <span className="badge b-inf">AI revision</span>
     ) : null;
   const bulkBadge =
     claim.verdict_source === "bulk" ? <span className="badge b-inf">Bulk-accepted</span> : null;
   const grokbotBadge = pendingNewClaim ? (
-    <span className="badge b-warn">AI-suggested, need review</span>
+    <span className="badge b-warn">AI revision · needs review</span>
   ) : pendingAiReview ? (
     <span className="badge b-warn">
       AI cross-check: {(aiReview.verdict || "pending").replaceAll("_", " ")} · {aiReview.confidence || "—"}
@@ -177,7 +177,7 @@ export default function ClaimCard({
       {bulkBadge}
       {grokbotBadge}
       {claim.verdict_source === "grokbot_accepted" ? (
-        <span className="badge b-ok">Ivan accepted Grokbot</span>
+        <span className="badge b-ok">Accepted by reviewer</span>
       ) : claim.verdict_source === "human" ? (
         <span className="badge b-ok">Human verdict</span>
       ) : null}
@@ -186,7 +186,16 @@ export default function ClaimCard({
       {body}
       {extra}
       {aiReview ? (
-        <div className="stack" style={{marginTop: 8}} onClick={(e) => e.stopPropagation()}>
+        <section className="review-thread" aria-label="Review thread" onClick={(e) => e.stopPropagation()}>
+          <header className="review-thread-header">
+            <div>
+              <strong>Review thread</strong>
+              <span>AI cross-check</span>
+            </div>
+            <span className={`badge ${pendingAiReview ? "b-warn" : "b-muted"}`}>
+              {pendingAiReview ? "Open · needs your decision" : aiReview.status}
+            </span>
+          </header>
           {aiReview.note ? <div className="alert inf">{aiReview.note}</div> : null}
           {aiReview.confidence_reason ? (
             <p className="note" style={{margin: 0}}>
@@ -213,7 +222,7 @@ export default function ClaimCard({
           ) : null}
           {aiReview.suggested_fix ? (
             <div className="alert warn">
-              <b>Suggested fix</b>
+              <b>Proposed revision</b>
               <div>
                 <del>{claim.text}</del>
               </div>
@@ -225,7 +234,7 @@ export default function ClaimCard({
           {pendingAiReview ? (
             <>
               <label className="note" htmlFor={`ai-review-edit-${claim.id}`}>
-                Edit suggestion
+                Edit note
               </label>
               <textarea
                 id={`ai-review-edit-${claim.id}`}
@@ -233,15 +242,15 @@ export default function ClaimCard({
                 onChange={(event) => setReviewEditText(event.target.value)}
                 rows={3}
               />
-              <div className="row" style={{gap: 8, flexWrap: "wrap"}}>
+              <div className="review-thread-actions">
                 {onAcceptAi ? (
                   <button type="button" className="primary" disabled={aiBusy} onClick={() => onAcceptAi(claim.id)}>
-                    Accept
+                    Accept recommendation
                   </button>
                 ) : null}
                 {onRejectAi ? (
                   <button type="button" className="danger" disabled={aiBusy} onClick={() => onRejectAi(claim.id)}>
-                    Reject
+                    Reject recommendation
                   </button>
                 ) : null}
                 {onEditAiReview ? (
@@ -250,15 +259,15 @@ export default function ClaimCard({
                     disabled={aiBusy || !reviewEditText.trim()}
                     onClick={() => onEditAiReview(claim.id, {text: reviewEditText})}
                   >
-                    Edit
+                    Save revision
                   </button>
                 ) : null}
               </div>
             </>
           ) : (
-            <span className="note">AI cross-check · {aiReview.status}</span>
+            <span className="note">This recommendation has been {aiReview.status}.</span>
           )}
-        </div>
+        </section>
       ) : null}
       {showCorrection && (
         <div className="correction" onClick={(e) => e.stopPropagation()}>
@@ -301,7 +310,14 @@ export default function ClaimCard({
         </div>
       )}
       {pendingNewClaim && (onAcceptAi || onRejectAi) ? (
-        <div className="row" style={{marginTop: 8, gap: 8, flexWrap: "wrap"}} onClick={(e) => e.stopPropagation()}>
+        <section className="review-thread" aria-label="Review thread" onClick={(e) => e.stopPropagation()}>
+          <header className="review-thread-header">
+            <div>
+              <strong>Review thread</strong>
+              <span>AI revision suggestion</span>
+            </div>
+            <span className="badge b-warn">Open · needs your decision</span>
+          </header>
           {claim.ai_suggestion?.reason ? (
             <div className="alert inf" style={{width: "100%"}}>
               {claim.ai_suggestion.checklist_item
@@ -326,16 +342,16 @@ export default function ClaimCard({
           ))}
           {onAcceptAi ? (
             <button type="button" className="primary" disabled={aiBusy} onClick={() => onAcceptAi(claim.id)}>
-              Accept
+              Accept revision
             </button>
           ) : null}
           {onRejectAi ? (
             <button type="button" className="danger" disabled={aiBusy} onClick={() => onRejectAi(claim.id)}>
-              Reject
+              Reject revision
             </button>
           ) : null}
-          <span className="note">Or edit text/quote and mark a verdict below.</span>
-        </div>
+          <span className="note">Or edit the note and quote, then record your verdict below.</span>
+        </section>
       ) : null}
       <div className="verdicts">
         {Object.entries(VERDICT_LABELS).map(([value, label]) => (
