@@ -30,10 +30,10 @@ def test_login_logout(client):
     assert client.get("/api/me").status_code == 401
 
 
-def test_root_redirects_to_login_when_signed_out(client):
-    response = client.get("/", follow_redirects=False)
-    assert response.status_code == 307
-    assert response.headers["location"] == "/login"
+def test_root_serves_public_landing_page_when_signed_out(client):
+    response = client.get("/")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/html")
 
 
 def test_users_cannot_see_each_others_papers(client):

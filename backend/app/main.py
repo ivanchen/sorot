@@ -2800,10 +2800,8 @@ def _require_session(request: Request) -> None:
 
 
 @app.get("/", include_in_schema=False)
-def index(request: Request):
-    if request.session.get("user_id") is None:
-        return RedirectResponse("/login")
-    return RedirectResponse("/projects")
+def index():
+    return _spa_index()
 
 
 @app.get("/login", include_in_schema=False)
