@@ -30,7 +30,11 @@ def test_login_logout(client):
     assert client.get("/api/me").status_code == 401
 
 
-def test_root_serves_public_landing_page_when_signed_out(client):
+def test_root_serves_public_landing_page_when_signed_out(client, monkeypatch, tmp_path):
+    frontend_dist = tmp_path / "dist"
+    frontend_dist.mkdir()
+    (frontend_dist / "index.html").write_text("<html>landing</html>")
+    monkeypatch.setattr("app.main.FRONTEND_DIST", frontend_dist)
     response = client.get("/")
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/html")
