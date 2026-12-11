@@ -6,13 +6,14 @@ Wants=network-online.target
 [Service]
 Type=simple
 # Optional alternative to PM2. Prefer PM2 for deploys (no sudo).
-# Must match DEPLOY_USER (owns /path/to/app and .venv).
-User=app
-Group=app
-WorkingDirectory=/path/to/app/backend
-EnvironmentFile=-/path/to/app/.env
+# Placeholders are filled in by deploy/bootstrap_ubuntu.sh:
+#   __APP_USER__ (owns the app dir and .venv), __APP_DIR__, __APP_PORT__.
+User=__APP_USER__
+Group=__APP_USER__
+WorkingDirectory=__APP_DIR__/backend
+EnvironmentFile=-__APP_DIR__/.env
 # uv sync creates backend/.venv; app loads repo-root .env via dotenv.
-ExecStart=/path/to/app/backend/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
+ExecStart=__APP_DIR__/backend/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port __APP_PORT__
 Restart=on-failure
 RestartSec=5
 TimeoutStartSec=60

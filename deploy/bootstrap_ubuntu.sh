@@ -1,20 +1,26 @@
 #!/usr/bin/env bash
-# First-time Ubuntu bootstrap for https://example.com
-# Run on the server with sudo once. Day-to-day deploys use PM2 (no sudo).
+# First-time Ubuntu bootstrap. Run on the server with sudo once.
+# Day-to-day deploys use PM2 (no sudo). No host details are stored in this repo:
+# everything site-specific comes from environment variables at install time.
 #
 # Usage:
-#   sudo bash deploy/bootstrap_ubuntu.sh
-#   # then create /path/to/app/.env and start PM2 as the deploy user
+#   sudo DOMAIN=<your-domain> APP_DIR=<app-dir> APP_USER=<app-user> APP_PORT=<port> \
+#     bash deploy/bootstrap_ubuntu.sh
+#   (sudo -E also works if the variables are already exported)
+#
+# Then put the same APP_PORT and DOMAIN in $APP_DIR/.env (see .env.example).
 
 set -euo pipefail
 
-APP_DIR="${APP_DIR:-/path/to/app}"
-APP_USER="${APP_USER:-app}"
-DOMAIN="${DOMAIN:-example.com}"
+: "${DOMAIN:?Set DOMAIN, e.g. sudo DOMAIN=example.com ... bash deploy/bootstrap_ubuntu.sh}"
+: "${APP_DIR:?Set APP_DIR, the directory the app is deployed to}"
+: "${APP_USER:?Set APP_USER, the non-root user that runs the app}"
+: "${APP_PORT:?Set APP_PORT, the local port uvicorn listens on}"
 DB_NAME="${DB_NAME:-sorot}"
+SRC_DIR="$(cd "$(dirname "$0")" && pwd)"
 
 if [[ "${EUID}" -ne 0 ]]; then
-  echo "Run as root: sudo bash deploy/bootstrap_ubuntu.sh"
+  echo "Run as root: sudo DOMAIN=... APP_DIR=... APP_USER=... APP_PORT=... bash deploy/bootstrap_ubuntu.sh"
   exit 1
 fi
 
@@ -58,24 +64,25 @@ fi
 if ! command -v pm2 >/dev/null 2>&1; then
   npm install -g pm2
 fi
-PM2_SRC="$(cd "$(dirname "$0")" && pwd)/pm2/ecosystem.config.js"
-if [[ -f "$PM2_SRC" ]]; then
-  install -m 644 "$PM2_SRC" "$APP_DIR/deploy/pm2/ecosystem.config.js"
-  sed -i "s|/path/to/app|${APP_DIR}|g" "$APP_DIR/deploy/pm2/ecosystem.config.js"
-  chown -R "$APP_USER:$APP_USER" "$APP_DIR/deploy"
-fi
 # Optional: keep systemd unit on disk but do not enable it (PM2 owns the process).
-UNIT_SRC="$(cd "$(dirname "$0")" && pwd)/systemd/sorot.service"
+UNIT_SRC="$SRC_DIR/systemd/sorot.service"
 if [[ -f "$UNIT_SRC" ]]; then
-  install -m 644 "$UNIT_SRC" /etc/systemd/system/sorot.service.disabled
+  sed -e "s|__APP_USER__|${APP_USER}|g" \
+      -e "s|__APP_DIR__|${APP_DIR}|g" \
+      -e "s|__APP_PORT__|${APP_PORT}|g" \
+      "$UNIT_SRC" > /etc/systemd/system/sorot.service.disabled
+  chmod 644 /etc/systemd/system/sorot.service.disabled
 fi
 
 echo "[6/6] Nginx site for $DOMAIN"
-NGINX_SRC="$(cd "$(dirname "$0")" && pwd)/nginx/example.com.conf"
+NGINX_SRC="$SRC_DIR/nginx/site.conf"
+NGINX_DST="/etc/nginx/sites-available/${DOMAIN}.conf"
 if [[ -f "$NGINX_SRC" ]]; then
-  install -m 644 "$NGINX_SRC" "/etc/nginx/sites-available/${DOMAIN}.conf"
-  sed -i "s|example.com|${DOMAIN}|g" "/etc/nginx/sites-available/${DOMAIN}.conf"
-  ln -sfn "/etc/nginx/sites-available/${DOMAIN}.conf" "/etc/nginx/sites-enabled/${DOMAIN}.conf"
+  sed -e "s|__DOMAIN__|${DOMAIN}|g" \
+      -e "s|__APP_PORT__|${APP_PORT}|g" \
+      "$NGINX_SRC" > "$NGINX_DST"
+  chmod 644 "$NGINX_DST"
+  ln -sfn "$NGINX_DST" "/etc/nginx/sites-enabled/${DOMAIN}.conf"
   nginx -t
   systemctl reload nginx
 fi
@@ -85,7 +92,9 @@ cat <<EOF
 Bootstrap done. Process manager: PM2 (no sudo for deploys).
 
 As ${APP_USER}:
-  1. Create ${APP_DIR}/.env from .env.example
+  1. Create ${APP_DIR}/.env from .env.example and set:
+       APP_PORT=${APP_PORT}
+       DOMAIN=${DOMAIN}
   2. After first code sync: cd ${APP_DIR}/backend && uv sync --no-dev
   3. pm2 start ${APP_DIR}/deploy/pm2/ecosystem.config.js
      pm2 save && pm2 startup   # follow the printed command once (needs root)

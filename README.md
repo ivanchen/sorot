@@ -240,18 +240,19 @@ human screening decisions and notes and appends the previous score to
 On the Ubuntu host (same style as the other project; deploy user has **no sudo**):
 
 ```bash
-# as root once
-sudo bash deploy/bootstrap_ubuntu.sh
+# as root once (values stay out of the repo; pass them at install time)
+sudo DOMAIN=example.com APP_DIR=/path/to/app APP_USER=<deploy-user> APP_PORT=8000 \
+  bash deploy/bootstrap_ubuntu.sh
 
 # as deploy user
 cp /path/to/app/.env.example /path/to/app/.env
-nano /path/to/app/.env   # SESSION_SECRET, DB_*, DEEPSEEK_API_KEY, SEED_*
+nano /path/to/app/.env   # SESSION_SECRET, DB_*, DEEPSEEK_API_KEY, SEED_*, APP_PORT, DOMAIN
 # after first rsync/sync of code + uv sync:
 pm2 start /path/to/app/deploy/pm2/ecosystem.config.js
 pm2 save
 ```
 
-Point Cloudflare DNS for `example.com` at the server (proxied OK). Nginx listens on :80 and proxies to uvicorn on `127.0.0.1:8000`.
+Point Cloudflare DNS for `example.com` at the server (proxied OK). Nginx listens on :80 and proxies to uvicorn on `127.0.0.1:$APP_PORT`, the same `APP_PORT` as in `.env`. PM2 reads `APP_PORT` from `.env` and fails to start if it is missing.
 
 ### GitHub secrets (Environment: `production`)
 
