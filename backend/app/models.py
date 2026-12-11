@@ -105,6 +105,7 @@ class Paper(Base):
     review_rank: Mapped[int | None] = mapped_column(Integer, nullable=True)
     closeness_pct: Mapped[int | None] = mapped_column(Integer, nullable=True)
     closeness_rationale: Mapped[str | None] = mapped_column(Text, nullable=True)
+    security_flags: Mapped[list | None] = mapped_column(JSON, nullable=True, default=list)
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utc_now)
 
     user: Mapped[User] = relationship(back_populates="papers")
@@ -152,6 +153,7 @@ class Claim(Base):
     ai_suggestion: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     ai_review: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     origin: Mapped[str] = mapped_column(String(32), nullable=False, default="initial")
+    output_flags: Mapped[list | None] = mapped_column(JSON, nullable=True, default=list)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, nullable=False, default=utc_now, onupdate=utc_now
     )

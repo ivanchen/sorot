@@ -77,6 +77,8 @@ class Settings:
     price_table: dict[str, dict[str, float]] = field(default_factory=dict)
     judge_model: str = "deepseek-chat"
     eval_regression_threshold: float = 0.03
+    injection_guard_enabled: bool = True
+    injection_guard_mode: str = "flag"
 
 
 def load_settings() -> Settings:
@@ -97,6 +99,8 @@ def load_settings() -> Settings:
         price_table=_parse_price_table(os.environ.get("LLM_PRICE_TABLE_JSON")),
         judge_model=os.environ.get("JUDGE_MODEL") or deepseek_model,
         eval_regression_threshold=float(os.environ.get("EVAL_REGRESSION_THRESHOLD") or "0.03"),
+        injection_guard_enabled=_parse_bool(os.environ.get("INJECTION_GUARD_ENABLED"), True),
+        injection_guard_mode=os.environ.get("INJECTION_GUARD_MODE", "flag"),
     )
 
 

@@ -24,6 +24,7 @@ from app.ai_prompts import coerce_message_content, default_extraction_prompt
 from app.config import settings
 from app.llm_trace import traced_chat_completion
 from app.pdf import ParsedParagraph
+from app.prompt_guard import harden_system_prompt, sanitize_untrusted_text
 
 MAX_OUTPUT_TOKENS = 8192
 MAX_ATTEMPTS = 2
@@ -218,9 +219,10 @@ def _request_json(
 
 
 def _user_content(project_description: str, paper_text: str) -> str:
+    safe_paper = sanitize_untrusted_text(paper_text) if settings.injection_guard_enabled else paper_text
     return (
         f"<project_description>\n{project_description.strip()}\n</project_description>\n\n"
-        f"<paper>\n{paper_text}\n</paper>"
+        f"<paper>\n{safe_paper}\n</paper>"
     )
 
 
@@ -244,8 +246,11 @@ def _extract_once(
     paper_text: str,
 ) -> tuple[Extraction | None, str, bool]:
     """Returns (extraction_or_None, problem, truncated_only)."""
+    effective_system = (
+        harden_system_prompt(system_prompt) if settings.injection_guard_enabled else system_prompt
+    )
     messages = [
-        {"role": "system", "content": system_prompt},
+        {"role": "system", "content": effective_system},
         {"role": "user", "content": _user_content(project_description, paper_text)},
     ]
     problem = ""
