@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from app.ai_prompts import coerce_message_content, default_extraction_prompt
 from app.config import settings
+from app.llm_trace import traced_chat_completion
 from app.pdf import ParsedParagraph
 
 MAX_OUTPUT_TOKENS = 8192
@@ -191,11 +192,15 @@ def _sanitize_messages(messages: list[dict]) -> list[dict]:
     return cleaned
 
 
-def _request_json(client: openai.OpenAI, messages: list[dict]) -> tuple[str, str]:
+def _request_json(
+    client: openai.OpenAI, messages: list[dict], *, attempt: int = 1
+) -> tuple[str, str]:
     try:
-        response = client.chat.completions.create(
+        response = traced_chat_completion(
+            client,
             model=settings.deepseek_model,
             messages=_sanitize_messages(messages),
+            attempt=attempt,
             response_format={"type": "json_object"},
             max_tokens=MAX_OUTPUT_TOKENS,
             temperature=0,
@@ -246,8 +251,8 @@ def _extract_once(
     problem = ""
     content = ""
     all_length = True
-    for _ in range(MAX_ATTEMPTS):
-        content, finish_reason = _request_json(client, messages)
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        content, finish_reason = _request_json(client, messages, attempt=attempt)
         if finish_reason == "length":
             problem = "The answer was cut off (too long)."
         else:

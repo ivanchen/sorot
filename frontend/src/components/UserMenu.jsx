@@ -49,6 +49,14 @@ export default function UserMenu({username, onLogout}) {
           </div>
           <div className="user-menu-divider" />
           <Link
+            to="/evals"
+            className="user-menu-item"
+            role="menuitem"
+            onClick={() => setOpen(false)}
+          >
+            Evals &amp; traces
+          </Link>
+          <Link
             to="/settings/ai-prompts"
             className="user-menu-item"
             role="menuitem"

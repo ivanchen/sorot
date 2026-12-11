@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session, selectinload, sessionmaker
 from app.ai_prompts import system_prompt_for
 from app.db import SessionLocal
 from app.extract import ExtractionError
+from app.llm_trace import TraceContext, trace_context
 from app.models import AuditTrail, Paper, Project, User
 from app.pdf import ParsedParagraph
 from app.project_prompt import compose_project_prompt
@@ -92,6 +93,8 @@ def rescore_paper(
         ]
         project_prompt = compose_project_prompt(project)
         prompt_overrides = user.ai_prompts
+        paper_user_id = paper.user_id
+        paper_project_id = paper.project_id
         preserve_manual_relevance = initial["relevance_source"] == "human" or (
             has_human_screening_edit(db, paper_id, "relevance", initial["relevance"])
         )
@@ -110,32 +113,41 @@ def rescore_paper(
         raise ValueError(f"Paper {paper_id} has no extracted text to score.")
 
     suggestion = None
-    for attempt in range(RESCORE_MAX_ATTEMPTS):
-        try:
-            suggestion = run_screening_suggestion(
-                paragraphs,
-                project_prompt,
-                system_prompt=system_prompt_for(prompt_overrides, "screening"),
-            )
-            break
-        except ExtractionError:
-            if attempt + 1 == RESCORE_MAX_ATTEMPTS:
-                logger.exception(
-                    "Relevance rescore failed for paper %s after %s attempts",
-                    paper_id,
-                    RESCORE_MAX_ATTEMPTS,
+    with trace_context(
+        TraceContext(
+            purpose="screening",
+            user_id=paper_user_id,
+            project_id=paper_project_id,
+            paper_id=paper_id,
+            prompt_id="screening",
+        )
+    ):
+        for attempt in range(RESCORE_MAX_ATTEMPTS):
+            try:
+                suggestion = run_screening_suggestion(
+                    paragraphs,
+                    project_prompt,
+                    system_prompt=system_prompt_for(prompt_overrides, "screening"),
                 )
-                raise
-            delay = RESCORE_BACKOFF_SECONDS * (2**attempt)
-            logger.warning(
-                "Relevance rescore attempt %s/%s failed for paper %s; retrying in %ss",
-                attempt + 1,
-                RESCORE_MAX_ATTEMPTS,
-                paper_id,
-                delay,
-                exc_info=True,
-            )
-            time.sleep(delay)
+                break
+            except ExtractionError:
+                if attempt + 1 == RESCORE_MAX_ATTEMPTS:
+                    logger.exception(
+                        "Relevance rescore failed for paper %s after %s attempts",
+                        paper_id,
+                        RESCORE_MAX_ATTEMPTS,
+                    )
+                    raise
+                delay = RESCORE_BACKOFF_SECONDS * (2**attempt)
+                logger.warning(
+                    "Relevance rescore attempt %s/%s failed for paper %s; retrying in %ss",
+                    attempt + 1,
+                    RESCORE_MAX_ATTEMPTS,
+                    paper_id,
+                    delay,
+                    exc_info=True,
+                )
+                time.sleep(delay)
 
     if suggestion is None:
         raise RuntimeError("The relevance scorer completed without a result.")

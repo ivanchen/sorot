@@ -2,7 +2,7 @@
 
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Index, Integer, Numeric, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -157,3 +157,100 @@ class Claim(Base):
     )
 
     paper: Mapped[Paper] = relationship(back_populates="claims")
+
+
+class LlmTrace(Base):
+    __tablename__ = "llm_traces"
+    __table_args__ = (Index("ix_llm_traces_user_created", "user_id", "created_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    trace_id: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    project_id: Mapped[int | None] = mapped_column(
+        ForeignKey("projects.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    paper_id: Mapped[int | None] = mapped_column(
+        ForeignKey("papers.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    purpose: Mapped[str] = mapped_column(String(32), nullable=False)
+    provider: Mapped[str] = mapped_column(String(32), nullable=False, default="deepseek")
+    model: Mapped[str] = mapped_column(String(64), nullable=False)
+    prompt_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    prompt_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    prompt_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    error_type: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    attempt: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    input_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    output_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    cost_usd: Mapped[float | None] = mapped_column(Numeric(12, 6), nullable=True)
+    latency_ms: Mapped[int] = mapped_column(Integer, nullable=False)
+    request_chars: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    response_chars: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    request_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    response_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utc_now)
+
+
+class GoldenItem(Base):
+    __tablename__ = "golden_items"
+    __table_args__ = (Index("ix_golden_user_dataset", "user_id", "dataset"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    dataset: Mapped[str] = mapped_column(String(64), nullable=False, default="claims_v1")
+    source_claim_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    paper_title: Mapped[str] = mapped_column(String(512), nullable=False, default="")
+    column_name: Mapped[str] = mapped_column(String(32), nullable=False)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    claim_text: Mapped[str] = mapped_column(Text, nullable=False)
+    claim_quote: Mapped[str | None] = mapped_column(Text, nullable=True)
+    paragraphs: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    human_verdict: Mapped[str] = mapped_column(String(16), nullable=False)
+    split: Mapped[str] = mapped_column(String(8), nullable=False, default="test")
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utc_now)
+
+
+class EvalRun(Base):
+    __tablename__ = "eval_runs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    dataset: Mapped[str] = mapped_column(String(64), nullable=False)
+    split: Mapped[str] = mapped_column(String(8), nullable=False)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    model: Mapped[str] = mapped_column(String(64), nullable=False)
+    judge_prompt_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    prompt_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="queued")
+    baseline_run_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    metrics: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    regression: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utc_now)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class EvalResult(Base):
+    __tablename__ = "eval_results"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    run_id: Mapped[int] = mapped_column(
+        ForeignKey("eval_runs.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    golden_item_id: Mapped[int] = mapped_column(
+        ForeignKey("golden_items.id", ondelete="CASCADE"), nullable=False
+    )
+    judge_label: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    judge_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    judge_confidence: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    expected_label: Mapped[str] = mapped_column(String(24), nullable=False)
+    agrees: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    quote_status: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    latency_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+

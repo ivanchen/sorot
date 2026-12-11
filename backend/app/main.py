@@ -20,7 +20,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 from starlette.middleware.sessions import SessionMiddleware
 
-from app import extract, sample
+from app import eval_runner, extract, sample
+from app.llm_trace import TraceContext, trace_context
+from app.routers import evals as evals_router
 from app.audit_queue import (
     is_low_risk_for_bulk,
     low_risk_candidates,
@@ -98,6 +100,7 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     if get_db not in application.dependency_overrides:
+        eval_runner.mark_interrupted_runs()
         jobs = rescore_queue.start_all()
         logger.info("Queued relevance rescoring for %s project(s)", len(jobs))
     yield
@@ -843,11 +846,19 @@ def extract_and_save_pdf(
     except PdfParseError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
     try:
-        extraction = extract.run_extraction(
-            paragraphs,
-            compose_project_prompt(project),
-            system_prompt=system_prompt_for(user.ai_prompts, "extraction"),
-        )
+        with trace_context(
+            TraceContext(
+                purpose="extraction",
+                user_id=user.id,
+                project_id=project.id,
+                prompt_id="extraction",
+            )
+        ):
+            extraction = extract.run_extraction(
+                paragraphs,
+                compose_project_prompt(project),
+                system_prompt=system_prompt_for(user.ai_prompts, "extraction"),
+            )
     except extract.ExtractionError as error:
         raise HTTPException(status_code=502, detail=str(error)) from error
     paper = save_paper(
@@ -2825,6 +2836,16 @@ def settings_spa(request: Request, _rest: str = ""):
     return _spa_index()
 
 
+@app.get("/evals", include_in_schema=False)
+def evals_spa(request: Request):
+    if request.session.get("user_id") is None:
+        return RedirectResponse("/login")
+    return _spa_index()
+
+
+app.include_router(evals_router.router)
+
+
 _assets_dir = FRONTEND_DIST / "assets"
 if _assets_dir.is_dir():
     app.mount("/assets", StaticFiles(directory=_assets_dir), name="assets")
@@ -2836,7 +2857,7 @@ def frontend_root_static(name: str):
     if not name or "/" in name or "\\" in name or name.startswith("."):
         raise HTTPException(status_code=404, detail="Not found")
     # Keep SPA / API paths from being swallowed if registration order changes.
-    if name in {"api", "assets", "login", "projects", "settings", "docs", "openapi.json", "redoc"}:
+    if name in {"api", "assets", "evals", "login", "projects", "settings", "docs", "openapi.json", "redoc"}:
         raise HTTPException(status_code=404, detail="Not found")
     candidate = (FRONTEND_DIST / name).resolve()
     try:

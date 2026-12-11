@@ -17,6 +17,7 @@ import openai
 from pydantic import BaseModel, ValidationError
 
 from app.config import settings
+from app.llm_trace import traced_chat_completion
 
 logger = logging.getLogger(__name__)
 
@@ -67,11 +68,16 @@ def _client() -> openai.OpenAI | None:
     )
 
 
-def _request_json(client: openai.OpenAI, messages: list[dict]) -> str | None:
+def _request_json(
+    client: openai.OpenAI, messages: list[dict], *, attempt: int = 1
+) -> str | None:
     try:
-        response = client.chat.completions.create(
+        response = traced_chat_completion(
+            client,
             model=settings.deepseek_model,
             messages=messages,
+            attempt=attempt,
+            purpose="quote_support",
             response_format={"type": "json_object"},
             max_tokens=2048,
             temperature=0,
@@ -95,7 +101,7 @@ def _check_batch(client: openai.OpenAI, pairs: list[tuple[str, str]]) -> dict[in
         },
     ]
     for attempt in range(MAX_ATTEMPTS):
-        content = _request_json(client, messages)
+        content = _request_json(client, messages, attempt=attempt + 1)
         if content is None:
             return {}
         try:

@@ -1,3 +1,42 @@
+export function evalsOverviewApi(projectId, days) {
+  const params = new URLSearchParams();
+  if (projectId) params.set("project_id", String(projectId));
+  if (days) params.set("days", String(days));
+  const qs = params.toString();
+  return qs ? `/api/evals/overview?${qs}` : "/api/evals/overview";
+}
+
+export function evalsTracesApi(filters = {}) {
+  const params = new URLSearchParams();
+  for (const [k, v] of Object.entries(filters)) {
+    if (v !== undefined && v !== null && v !== "") params.set(k, String(v));
+  }
+  const qs = params.toString();
+  return qs ? `/api/evals/traces?${qs}` : "/api/evals/traces";
+}
+
+export function evalsTraceApi(traceId) {
+  return `/api/evals/traces/${encodeURIComponent(traceId)}`;
+}
+
+export function evalsGoldenApi(dataset = "claims_v1", split = "") {
+  const params = new URLSearchParams({dataset});
+  if (split) params.set("split", split);
+  return `/api/evals/golden?${params.toString()}`;
+}
+
+export function evalsRunsApi() {
+  return "/api/evals/runs";
+}
+
+export function evalsRunApi(runId) {
+  return `/api/evals/runs/${runId}`;
+}
+
+export function evalsCompareApi(a, b) {
+  return `/api/evals/runs/compare?a=${encodeURIComponent(a)}&b=${encodeURIComponent(b)}`;
+}
+
 export function projectsApi() {
   return "/api/projects";
 }
