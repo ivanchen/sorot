@@ -33,6 +33,8 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     project_description: Mapped[str] = mapped_column(Text, nullable=False, default="")
     ai_prompts: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    terms_accepted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    terms_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utc_now)
 
     projects: Mapped[list["Project"]] = relationship(

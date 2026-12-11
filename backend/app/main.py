@@ -2843,6 +2843,28 @@ def evals_spa(request: Request):
     return _spa_index()
 
 
+@app.get("/privacy", include_in_schema=False)
+@app.get("/terms", include_in_schema=False)
+def legal_spa():
+    return _spa_index()
+
+
+@app.post("/api/account/consent")
+def accept_terms_consent(
+    body: dict,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    version = str(body.get("terms_version") or "v1").strip()[:32]
+    user.terms_accepted_at = utc_now()
+    user.terms_version = version
+    db.commit()
+    return {
+        "terms_version": user.terms_version,
+        "terms_accepted_at": user.terms_accepted_at.isoformat() + "Z",
+    }
+
+
 app.include_router(evals_router.router)
 
 
@@ -2857,7 +2879,7 @@ def frontend_root_static(name: str):
     if not name or "/" in name or "\\" in name or name.startswith("."):
         raise HTTPException(status_code=404, detail="Not found")
     # Keep SPA / API paths from being swallowed if registration order changes.
-    if name in {"api", "assets", "evals", "login", "projects", "settings", "docs", "openapi.json", "redoc"}:
+    if name in {"api", "assets", "evals", "login", "privacy", "projects", "settings", "terms", "docs", "openapi.json", "redoc"}:
         raise HTTPException(status_code=404, detail="Not found")
     candidate = (FRONTEND_DIST / name).resolve()
     try:
