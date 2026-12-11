@@ -2836,6 +2836,11 @@ def settings_spa(request: Request, _rest: str = ""):
     return _spa_index()
 
 
+@app.get("/api/health")
+def api_health() -> dict:
+    return {"status": "ok"}
+
+
 @app.get("/evals", include_in_schema=False)
 def evals_spa(request: Request):
     if request.session.get("user_id") is None:
