@@ -2850,7 +2850,9 @@ def evals_spa(request: Request):
 
 @app.get("/privacy", include_in_schema=False)
 @app.get("/terms", include_in_schema=False)
-def legal_spa():
+@app.get("/documentations", include_in_schema=False)
+@app.get("/documentations/{_rest:path}", include_in_schema=False)
+def legal_spa(_rest: str = ""):
     return _spa_index()
 
 
@@ -2884,7 +2886,7 @@ def frontend_root_static(name: str):
     if not name or "/" in name or "\\" in name or name.startswith("."):
         raise HTTPException(status_code=404, detail="Not found")
     # Keep SPA / API paths from being swallowed if registration order changes.
-    if name in {"api", "assets", "evals", "login", "privacy", "projects", "settings", "terms", "docs", "openapi.json", "redoc"}:
+    if name in {"api", "assets", "documentations", "evals", "login", "privacy", "projects", "settings", "terms", "docs", "openapi.json", "redoc"}:
         raise HTTPException(status_code=404, detail="Not found")
     candidate = (FRONTEND_DIST / name).resolve()
     try:

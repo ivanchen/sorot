@@ -125,10 +125,15 @@ export default function LandingPage() {
           <BrandMark size={40} />
           <span>SOROT</span>
         </Link>
-        <Link className="button landing-signin" to="/login">
-          Sign in
-          <span aria-hidden="true">→</span>
-        </Link>
+        <div style={{display: "flex", alignItems: "center", gap: "16px"}}>
+          <Link className="landing-secondary" to="/documentations">
+            Documentation
+          </Link>
+          <Link className="button landing-signin" to="/login">
+            Sign in
+            <span aria-hidden="true">→</span>
+          </Link>
+        </div>
       </nav>
 
       <section className="landing-hero">

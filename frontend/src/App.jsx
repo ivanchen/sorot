@@ -9,6 +9,7 @@ import PaperAuditPage from "./pages/PaperAuditPage.jsx";
 import AiPromptSettingsPage from "./pages/AiPromptSettingsPage.jsx";
 import GrokbotApiSettingsPage from "./pages/GrokbotApiSettingsPage.jsx";
 import EvalsDashboardPage from "./pages/EvalsDashboardPage.jsx";
+import DocumentationPage from "./pages/DocumentationPage.jsx";
 
 export default function App() {
   const [username, setUsername] = useState("");
@@ -33,6 +34,7 @@ export default function App() {
     <Routes>
       <Route path="/login" element={<LoginPage />} />
       <Route path="/" element={<LandingPage />} />
+      <Route path="/documentations" element={<DocumentationPage username={username} />} />
       <Route path="/projects" element={<ProjectsView username={username} onLogout={logout} />} />
       <Route path="/evals" element={<EvalsDashboardPage username={username} onLogout={logout} />} />
       <Route path="/settings/ai-prompts" element={<AiPromptSettingsPage username={username} onLogout={logout} />} />

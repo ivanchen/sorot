@@ -49,6 +49,14 @@ export default function UserMenu({username, onLogout}) {
           </div>
           <div className="user-menu-divider" />
           <Link
+            to="/documentations"
+            className="user-menu-item"
+            role="menuitem"
+            onClick={() => setOpen(false)}
+          >
+            Documentation
+          </Link>
+          <Link
             to="/evals"
             className="user-menu-item"
             role="menuitem"
